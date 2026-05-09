@@ -4,10 +4,10 @@
 
 ## Screenshot Files
 
-- Overview: `./piboard/review_artifacts/visual-qa-2026-04-29/overview-portrait-600x1024.png`
-- Rail: `./piboard/review_artifacts/visual-qa-2026-04-29/rail-portrait-600x1024.png`
-- Weather: `./piboard/review_artifacts/visual-qa-2026-04-29/weather-portrait-600x1024.png`
-- Schedule: `./piboard/review_artifacts/visual-qa-2026-04-29/schedule-portrait-600x1024.png`
+- Overview: `<repo>/piboard/review_artifacts/visual-qa-2026-04-29/overview-portrait-600x1024.png`
+- Rail: `<repo>/piboard/review_artifacts/visual-qa-2026-04-29/rail-portrait-600x1024.png`
+- Weather: `<repo>/piboard/review_artifacts/visual-qa-2026-04-29/weather-portrait-600x1024.png`
+- Schedule: `<repo>/piboard/review_artifacts/visual-qa-2026-04-29/schedule-portrait-600x1024.png`
 
 ## Overall Judgment
 
