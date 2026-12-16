@@ -11,11 +11,24 @@
 - 概览只选取有效实时数据。演示内容在详情页标记 DEMO，不会成为概览中的下一项日程。概览中“实时来源已更新”只描述数据刷新情况，列车仍可能晚点或取消。
 - 天气刷新失败时允许查看带警告的缓存，日历和列车过期时隐藏旧安排。日程倒计时按分钟刷新，今天的全天事件优先级低于定时事件。无结束时间的事件到达开始时间后移出列表。
 - 控制台连接、数据源更新和列车运行相互独立。`/api/device-status` 中的 `sources` 仅返回来源状态和上次成功时间。系统页复用同一判断。控制台每十秒读取一次，来源详情可手动刷新。
-- `tests/hybrid_preview.py` 使用固定时间和合成数据，图里的服务状态、气温与日程仅用于排版检查。没有读取私有配置或连接上游。真机观看距离仍需验收。浏览器交互见[控制台改版记录](impeccable-review.md)。
+- `tests/hybrid_preview.py` 使用固定时间和合成数据，图里的服务状态、气温与日程仅用于排版检查。没有读取私有配置或连接上游。浏览器交互和设备检查见[控制台改版记录](impeccable-review.md)。
 
 ## 部署到树莓派
 
 在仓库根目录运行 `bash piboard/deployment/deploy-hybrid.command --check` 可离线校验。部署时将 `PIBOARD_PI_HOST` 设为 `user@host`，或在根目录的本机文件 `.env.piboard-host` 里单独写入一行 `user@host`。默认使用 SSH 的常规配置，也可用 `PIBOARD_SSH_IDENTITY` 指定密钥路径。然后运行 `bash piboard/deployment/deploy-hybrid.command`。脚本要求设备上已有 PiBoard 服务及配置，会在切换前保留旧版。
+
+## 版本与运行包
+
+在最新的 `main` 检出目录中执行部署脚本。两个入口都从根目录的 `VERSION` 读取版本号。有未提交修改时，提交号后会带 `+local`。仅当工作区干净且当前提交正好对应同名标签时才填写 `tag`。无 Git 信息的源码目录会标记 `commit=unknown`。升级后检查 `/api/version` 和 `/api/device-status` 的 `version` 对象是否一致。
+
+如需在电脑上单独运行历史版本，请从 [GitHub Releases](https://github.com/XDE12138/UKTrainPiboard/releases) 下载对应的 `-runtime.zip` 和 `.sha256`，并解压到新目录。运行包从标签读取程序文件，随附依赖清单、字体和许可、示例配置、使用说明及对应版本号。保留原设备上的私有配置。两个原始标签的自动源码归档仍保留 `v0.1.2` 版本文件和当时的部署脚本。
+
+从含完整标签的仓库复现运行包可用以下命令。输出默认位于 `.visual-review/releases/`。
+
+```sh
+python3 piboard/deployment/package-runtime.py v0.1.3
+python3 piboard/deployment/package-runtime.py v0.1.4
+```
 
 ## 本地复核
 
