@@ -72,6 +72,7 @@ class WeatherToUKBinding(BaseBinding):
             )
 
         return BoardContent(
+            payload=raw, demo=raw.demo,
             header_left="WEATHER",
             header_right="",
             header_right_clock_format="%H:%M",

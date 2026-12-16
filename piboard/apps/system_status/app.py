@@ -1,72 +1,55 @@
-"""
-SystemStatusApp — Task 8 proof-of-switch 第二 App。
-
-设计原则：
-- 极轻量：静态文字，无 Provider，无 Layout，无动画
-- 与展示看板共享点阵字体、间距和状态颜色
-- is_animating() 始终返回 False → 激活后降至 FPS_IDLE（1fps）
-- on_state_changed() 为空操作：此 app 没有 layout 系统，忽略所有设置变化
-
-用途：验证 ScreenHost 的 runtime app switching 链路，不是产品化 dashboard。
-"""
+"""Low-frequency view of the same source health as the console."""
+import time
 import pygame
-import logging
+
+from apps.base import BaseApp
 from board.board_renderer import BoardRenderer
 from board.content import BoardContent, BoardRow
+from board.presentation import HEALTH, SOURCES, source_health
 from config import COLORS
 from state import app_state
-from apps.base import BaseApp
 
-log = logging.getLogger(__name__)
 
 class SystemStatusApp(BaseApp):
-    """超轻量第二 App，专为 Task 8 runtime switching 验证而设计。"""
-
-    def __init__(self):
-        self._surfaces: list = []   # [(pygame.Surface, (x, y)), ...]
+    def __init__(self, providers=None):
+        self.providers = providers or {}
+        self._surfaces = []
         self._surface_size = None
-
-    # ------------------------------------------------------------------
-    # BaseApp interface
-    # ------------------------------------------------------------------
+        self._next = 0
 
     def on_activate(self):
-        """切换到此 app 时调用；构建文字 surfaces 并标脏。"""
         self._surface_size = None
         app_state.set_dirty(True)
-        log.info("SystemStatusApp activated")
 
-    def on_deactivate(self):
-        """离开此 app 时调用；无需清理。"""
-        log.info("SystemStatusApp deactivated")
+    def on_state_changed(self, layout_id, slots, settings):
+        self._surface_size = None
 
-    def on_state_changed(self, layout_id: str, slots: list, settings: dict) -> None:
-        """此 app 没有 layout 系统；忽略所有 state 变化。"""
-
-    def is_animating(self) -> bool:
-        """无动画 → 渲染后降至 FPS_IDLE（1 fps），不占用 CPU。"""
+    def is_animating(self):
         return False
 
-    def render(self, screen: pygame.Surface, dt: float) -> None:
-        if self._surface_size != screen.get_size():
-            self._build_surfaces(screen.get_size())
-        for surf, pos in self._surfaces:
-            screen.blit(surf, pos)
+    def next_render_ms(self, now_ms):
+        return self._next
 
-    # ------------------------------------------------------------------
-    # 内部
-    # ------------------------------------------------------------------
-
-    def _build_surfaces(self, size):
-        """预渲染所有文字 surfaces，居中布局。"""
-        surface = pygame.Surface(size)
-        BoardRenderer(COLORS).render(surface, BoardContent(
-            header_left="SYSTEM", header_right="PIBOARD", title="STATUS",
-            subtitle="DISPLAY RUNTIME",
-            rows=[BoardRow("RUNTIME", "ACTIVE", highlight=True),
-                  BoardRow("DISPLAY", "STATIC"),
-                  BoardRow("CONTROL", "WEB CONSOLE")],
-            footer="PIBOARD", status_text="READY", status_color="green",
-            template="info"))
+    def render(self, screen, dt):
+        now = time.time()
+        zh = app_state.get_app_settings("uk_station").get("language") != "en"
+        health = source_health(self.providers, now)
+        rows = []
+        for key, info in health.items():
+            label, english, color = HEALTH[info["state"]]
+            updated = info["updated"]
+            stamp = time.strftime("%H:%M", time.localtime(updated)) if updated else ""
+            rows.append(BoardRow(SOURCES[key] if zh else key.upper(),
+                                 ((label if zh else english) + " " + stamp).strip(), right_color=color))
+        failed = sum(item["state"] in ("ERROR", "STALE") for item in health.values())
+        title = ("数据异常" if zh else "ALERT") if failed else ("数据来源" if zh else "SOURCES")
+        content = BoardContent(header_left="SYSTEM", header_right_clock_format="%H:%M",
+                               title=title, title_color="orange" if failed else "amber",
+                               subtitle="状态与上次成功时间" if zh else "STATUS / LAST SUCCESS",
+                               rows=rows, footer="PIBOARD", status_text="", template="info")
+        surface = pygame.Surface(screen.get_size())
+        BoardRenderer(COLORS).render(surface, content)
+        self._surface_size = screen.get_size()
         self._surfaces = [(surface, (0, 0))]
-        self._surface_size = size
+        screen.blit(surface, (0, 0))
+        self._next = pygame.time.get_ticks() + 10000

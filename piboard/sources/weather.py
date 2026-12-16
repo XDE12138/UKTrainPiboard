@@ -38,6 +38,7 @@ class WeatherObservation:
     city: str                               # 城市名
     unit_sym: str                           # "°C" / "°F"
     fetched_at: float                       # Unix timestamp
+    demo: bool = False
 
 
 class WeatherSource(BaseSource):
@@ -185,7 +186,7 @@ class WeatherSource(BaseSource):
         """
         city = self._location_label()
         return WeatherObservation(
-            temperature=14,
+            temperature=14, demo=True,
             feels_like=11,
             description="Partly Cloudy",
             humidity=72,

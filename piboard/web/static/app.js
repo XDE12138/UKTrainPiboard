@@ -22,17 +22,17 @@ const PAGE_CARDS = [
   { id: 'train', title: '列车', source: 'train',
     desc: '支持 Huxley2 / TransportAPI；演示数据标记为 DEMO。' },
   { id: 'weather', title: '天气', source: 'weather',
-    desc: '无 API Key 时使用 Open-Meteo live；有 Key 时使用 OpenWeatherMap。' },
+    desc: '默认使用 Open-Meteo，填写 API Key 后使用 OpenWeatherMap。' },
   { id: 'calendar', title: '日程', source: 'calendar',
     desc: '私人 iCal 日历；未配置时显示演示日程。' },
   { id: 'custom', title: '自定义', source: 'custom',
-    desc: '完全手工编辑，不属于 live 数据源。' },
+    desc: '自行编辑标题、内容行和滚动文字。' },
 ];
 
 const SOURCE_META = {
   mock:     { title: '总览 / 轮播', desc: '聚合已配置的数据源；演示内容会单独标记。' },
-  train:    { title: '列车数据', desc: 'mock=DEMO；Huxley2/TransportAPI 才是 live。' },
-  weather:  { title: '天气数据', desc: '默认 Open-Meteo live；OpenWeatherMap 需要 API Key。' },
+  train:    { title: '列车数据', desc: '选择演示数据，或连接 Huxley2 / TransportAPI 查看实时车次。' },
+  weather:  { title: '天气数据', desc: '默认使用 Open-Meteo，OpenWeatherMap 需要 API Key。' },
   calendar: { title: '日程数据', desc: '读取 iCal 日历；未配置时使用演示数据。' },
   custom:   { title: '自定义文本', desc: '完全手动编辑的一页内容。' },
 };
@@ -280,6 +280,8 @@ async function loadDeviceStatus() {
     deviceStatus = await apiRequest('/api/device-status');
     renderStatus();
   } catch (err) {
+    deviceStatus = {};
+    renderStatus();
     showNotif(err.message || '设备状态读取失败', 'error');
   }
 }
@@ -348,7 +350,7 @@ function setBadge(connected) {
   const badge = document.getElementById('ws-badge');
   const label = document.getElementById('ws-label');
   badge?.classList.toggle('ok', connected);
-  if (label) label.textContent = connected ? '已连接' : '已断开';
+  if (label) label.textContent = connected ? '控制台已连接' : '控制台已断开';
   renderStatus();
 }
 
@@ -398,9 +400,10 @@ function renderDisplaySummary() {
   const power = appSettings.animations_enabled === false ? '低功耗静态' : '动画开启';
 
   el.innerHTML = [
-    metricHTML('运行页面', appLabel(getActiveApp())),
+    metricHTML('当前显示', getActiveApp() === 'uk_station' && getLayout() === 'single'
+      ? (getSlots()[0] === 'mock' ? optionLabel(mockCfg.preset || 'overview') : slotText) : appLabel(getActiveApp())),
     metricHTML('显示布局', `${layoutLabel(getLayout())} · ${slotText}`),
-    metricHTML('轮播预设', `${optionLabel(mockCfg.preset || 'overview')} · ${mockCfg.refresh_interval_sec || 60}s`),
+    metricHTML('看板语言', appSettings.language === 'en' ? '经典英文' : '中英融合'),
     metricHTML('设备', `${device.orientation === 'portrait' ? '竖屏' : '横屏'} · ${power}`),
   ].join('');
 }
@@ -573,6 +576,8 @@ function renderSettings() {
   const appSettings = getAppSettings();
   const device = getDeviceSettings();
   setInputValue('brightness', device.brightness ?? 1, activeId);
+  setInputValue('overview_rail', appSettings.overview_rail === false ? 'hide' : 'show', activeId);
+  setInputValue('language', appSettings.language || 'hybrid', activeId);
   setInputValue('color_theme', appSettings.color_theme || 'amber', activeId);
   const animations = document.getElementById('animations_enabled');
   if (animations && activeId !== 'animations_enabled') animations.checked = appSettings.animations_enabled !== false;
@@ -607,7 +612,28 @@ function renderSlots() {
   }).join('');
 }
 
+function renderHealth() {
+  const labels = {MOCK:'演示', LIVE:'已更新', ERROR:'更新失败', WAIT:'等待更新', STALE:'已过期'};
+  const classes = {LIVE:'status-good', ERROR:'status-bad', WAIT:'status-warn', STALE:'status-warn'};
+  const list = Object.entries(deviceStatus.sources || {}).map(([key, info]) => {
+    const stamp = info.updated ? new Date(info.updated * 1000).toLocaleTimeString('zh-CN',
+      {hour:'2-digit', minute:'2-digit', hour12:false}) : '';
+    const value = labels[info.state] || '未知';
+    const time = stamp ? (info.state === 'LIVE' ? ' ' : ' · 上次成功 ') + stamp : '';
+    return `<span class="${classes[info.state] || ''}">${esc(slotLabel(key))} · ${esc(value + time)}</span>`;
+  });
+  if (deviceStatus.temp_c > 70) list.unshift('<span class="status-warn">设备温度偏高</span>');
+  if (deviceStatus.throttled && deviceStatus.throttled !== '0x0') {
+    list.unshift('<span class="status-warn">设备有供电或降频记录，请查看状态</span>');
+  }
+  for (const id of ['source-health', 'sources-health', 'status-health']) {
+    const el = document.getElementById(id);
+    if (el) el.innerHTML = list.join('') || '暂无数据源状态';
+  }
+}
+
 function renderStatus() {
+  renderHealth();
   const el = document.getElementById('status-grid');
   if (!el) return;
   const appSettings = getAppSettings();
@@ -810,10 +836,11 @@ async function saveSourceFromForm(sid, scope) {
 }
 
 async function saveSource(sid, config, dirtyKey, successText) {
-  await apiRequest(`/api/source/${sid}/config?wait=1`, {
-    method: 'POST',
-    body: config,
-  });
+  try {
+    await apiRequest(`/api/source/${sid}/config?wait=1`, {method: 'POST', body: config});
+  } finally {
+    await loadDeviceStatus();
+  }
   sources[sid] = sources[sid] || {};
   sources[sid].config = {...(sources[sid].config || {}), ...config};
   if (dirtyKey) dirtyForms.delete(dirtyKey);
@@ -823,7 +850,11 @@ async function saveSource(sid, config, dirtyKey, successText) {
 }
 
 async function refreshSource(sid) {
-  await apiRequest(`/api/source/${sid}/refresh?wait=1`, {method: 'POST'});
+  try {
+    await apiRequest(`/api/source/${sid}/refresh?wait=1`, {method: 'POST'});
+  } finally {
+    await loadDeviceStatus();
+  }
   showNotif(`${sourceTitle(sid)}已刷新`, 'success');
 }
 
@@ -900,7 +931,10 @@ function scheduleSettings() {
 }
 
 async function pushSettings() {
+  const orientationChanged = getDeviceSettings().orientation !== document.getElementById('orientation')?.value;
   const appSettings = {
+    overview_rail: document.getElementById('overview_rail')?.value !== 'hide',
+    language: document.getElementById('language')?.value || 'hybrid',
     color_theme: document.getElementById('color_theme')?.value || 'amber',
     animations_enabled: document.getElementById('animations_enabled')?.checked === true,
   };
@@ -919,7 +953,7 @@ async function pushSettings() {
     state.device_settings = {...(state.device_settings || {}), ...deviceSettings};
     renderDisplaySummary();
     renderStatus();
-    showNotif(deviceSettings.orientation ? '显示设置已保存，方向重启后生效' : '显示设置已保存', 'success');
+    showNotif(orientationChanged ? '显示设置已保存，方向重启后生效' : '显示设置已保存', 'success');
   } catch (err) {
     showNotif(err.message || '显示设置保存失败', 'error');
   }
@@ -977,7 +1011,7 @@ document.addEventListener('click', evt => {
   const runners = {
     'retry-load': () => location.reload(),
     'refresh-all': () => Promise.all([loadDeviceStatus(), loadSources(true)]),
-    'reload-sources': () => loadSources(true),
+    'reload-sources': () => Promise.all([loadSources(true), loadDeviceStatus()]),
     'refresh-device-status': () => loadDeviceStatus(),
     'save-cycle': () => saveCycle(false),
     'enable-cycle': () => saveCycle(true),
@@ -1021,7 +1055,7 @@ document.addEventListener('change', evt => {
   markDirtyFromElement(evt.target);
   const swatch = evt.target.closest('.color-field')?.querySelector('.color-sample');
   if (swatch) swatch.style.background = colorSample(evt.target.value);
-  if (['color_theme', 'animations_enabled', 'orientation'].includes(evt.target.id)) {
+  if (['overview_rail', 'language', 'color_theme', 'animations_enabled', 'orientation'].includes(evt.target.id)) {
     updateAnimationLabel();
     scheduleSettings();
   }

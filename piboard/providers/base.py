@@ -11,6 +11,8 @@ class BaseProvider(ABC):
 
     def __init__(self, config: Dict[str, Any] = None):
         self.config = config or {}
+        self.last_success = None
+        self.refresh_failed = False
         self._cached_content: Optional[BoardContent] = None
 
     @abstractmethod

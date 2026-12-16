@@ -46,6 +46,7 @@ class CalendarToUKBinding(BaseBinding):
                        f"UPDATED {datetime.datetime.fromtimestamp(raw.fetched_at):%H:%M}")
 
         return BoardContent(
+            payload=raw, demo=raw.demo,
             header_left="CALENDAR",
             header_right=today.strftime("%d %b").upper(),
             title="",

@@ -112,12 +112,17 @@ class TrainProvider(BaseProvider):
         resp.raise_for_status()
         data = resp.json()
 
+        from sources.train import TrainBoardData, TrainDeparture
         departures = data.get("departures", {}).get("all", [])[:6]
+        services = []
         rows = []
         for i, dep in enumerate(departures):
             dest = dep.get("destination_name", "?")
             aimed = dep.get("aimed_departure_time", "")
             expected = dep.get("expected_departure_time", "On time")
+            services.append(TrainDeparture(dest or "?", aimed or "", dep.get("expected_departure_time") or "",
+                                           str(dep.get("platform") or ""), dep.get("operator_name") or "", [],
+                                           str(dep.get("status", "")).upper() == "CANCELLED"))
             t = expected if expected and expected != aimed else aimed
             rows.append(BoardRow(dest, t, highlight=(i == 0)))
 
@@ -130,6 +135,8 @@ class TrainProvider(BaseProvider):
             page_label=crs,
             rows=rows,
             footer="Transport API",
+            payload=TrainBoardData(crs, crs, services, [], time.time(), "departures"),
+            expires_at=time.time() + self.default_refresh_interval,
             status_text="Live",
             status_color="green",
             ticker=f"Live departures from {crs}.",

@@ -172,7 +172,7 @@ class BoardRenderer:
 
         if header_left:
             render_text(surface, header_left, x + pad, mid_y,
-                        FontSize.MEDIUM, _resolve_color("amber", c))
+                        FontSize.MEDIUM, _resolve_color(content.header_color, c))
         if header_right:
             render_text_right_aligned(surface, header_right,
                                       x + w - pad, mid_y,

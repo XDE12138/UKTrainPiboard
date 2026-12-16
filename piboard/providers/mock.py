@@ -5,12 +5,7 @@ import time as _time
 
 from providers.base import BaseProvider
 from board.content import BoardContent, BoardRow
-from bindings.overview_to_uk import (
-    OverviewAction,
-    OverviewBoardData,
-    OverviewSummary,
-    OverviewToUKBinding,
-)
+from board.presentation import overview, source_health
 
 
 class MockProvider(BaseProvider):
@@ -28,7 +23,6 @@ class MockProvider(BaseProvider):
 
     def __init__(self, config=None):
         super().__init__(config)
-        self._overview_binding = OverviewToUKBinding()
         self._index = 0
         self._linked_weather_provider = None
         self._linked_calendar_provider = None
@@ -126,120 +120,13 @@ class MockProvider(BaseProvider):
         return presets or self._preset_order
 
     def _overview_preset(self) -> BoardContent:
-        now = _dt.datetime.now()
-        weather = self._overview_weather(now)
-        calendar = self._overview_calendar(now)
-        rail = self._overview_rail()
+        providers = {"weather": self._linked_weather_provider,
+                     "calendar": self._linked_calendar_provider,
+                     "train": self._linked_train_provider}
+        now = _time.time()
+        return overview(providers, source_health(providers, now), now, zh=False)
 
-        actions = []
-        if calendar["available"]:
-            actions.append(self._overview_calendar_action(calendar))
-        else:
-            actions.append(OverviewAction(
-                "CAL", "NOW", "CALENDAR CACHE",
-                calendar["state"], calendar["state_color"],
-                detail=calendar["detail"],
-            ))
-
-        if weather["available"]:
-            actions.append(OverviewAction(
-                "WX", "NOW", weather["description"],
-                weather["temperature"], weather["state_color"],
-                detail=weather["detail"],
-            ))
-        else:
-            actions.append(OverviewAction(
-                "WX", "NOW", "WEATHER CACHE",
-                weather["state"], weather["state_color"],
-                detail=weather["detail"],
-            ))
-
-        if rail["state"] != "LIVE":
-            actions.append(OverviewAction(
-                "RAIL", "SETUP", "TRAIN DATA SOURCE",
-                rail["state"], rail["state_color"],
-                detail=rail["detail"],
-            ))
-
-        summaries = [
-            OverviewSummary(
-                "WEATHER", weather["summary"], weather["right"],
-                "dim", weather["state_color"],
-            ),
-            OverviewSummary(
-                "CAL", calendar["summary"], calendar["right"],
-                "dim", calendar["state_color"],
-            ),
-            OverviewSummary(
-                "RAIL", rail["summary"], rail["right"],
-                "dim", rail["state_color"],
-            ),
-            OverviewSummary(
-                "SYNC", self._overview_sync_value(weather, calendar),
-                f"UPD {now:%H:%M}", "dim",
-                self._overview_status_color(weather, calendar),
-            ),
-        ]
-
-        hero_primary, hero_secondary = self._overview_hero(calendar, weather)
-        source_times = [
-            ts for ts in (
-                weather.get("fetched_at") or 0,
-                calendar.get("fetched_at") or 0,
-            )
-            if ts
-        ]
-        fetched_at = max(source_times) if source_times else now.timestamp()
-        status_text, status_color = self._overview_status(weather, calendar)
-        location = self._overview_location(weather)
-
-        raw = OverviewBoardData(
-            now=now,
-            location=location,
-            hero_primary=hero_primary,
-            hero_secondary=hero_secondary,
-            actions=actions,
-            summaries=summaries,
-            footer="LIVE DATA" if status_text == "LIVE" else "LOCAL DATA",
-            status_text=status_text,
-            status_color=status_color,
-            ticker=(
-                f"CAL {calendar['state']} - WEATHER {weather['state']} - "
-                f"RAIL {rail['state']} - UPDATED {now:%H:%M}"
-            ),
-            fetched_at=fetched_at,
-        )
-        return self._overview_binding.transform(raw)
-
-    def _overview_calendar_action(self, calendar: dict) -> OverviewAction:
-        event = calendar.get("next_event")
-        if event is None and calendar.get("next_label"):
-            return OverviewAction(
-                "CAL",
-                calendar.get("next_time", "CAL"),
-                calendar.get("next_label", "CALENDAR EVENT"),
-                calendar.get("next_duration", "") or "EVENT",
-                "white" if calendar["state"] == "LIVE" else calendar["state_color"],
-                detail=calendar.get("next_detail", "CALENDAR"),
-            )
-        if event is None:
-            return OverviewAction(
-                "CAL", "NOW", "NO EVENTS TODAY",
-                calendar["state"], calendar["state_color"],
-                detail=calendar["detail"],
-            )
-
-        duration = getattr(event, "dur_str", "") or "EVENT"
-        detail = self._overview_calendar_detail(event)
-        return OverviewAction(
-            "CAL",
-            self._overview_event_time(event),
-            getattr(event, "summary", "") or "CALENDAR EVENT",
-            duration,
-            "white" if calendar["state"] == "LIVE" else calendar["state_color"],
-            detail=detail,
-        )
-
+    # Compatibility diagnostics used by historical release checks.
     def _overview_weather(self, now: _dt.datetime) -> dict:
         content = self._linked_content(self._linked_weather_provider)
         if content is not None:
@@ -541,37 +428,6 @@ class MockProvider(BaseProvider):
         if not sep:
             return text, "CALENDAR EVENT"
         return summary.strip() or prefix.strip(), prefix.strip()
-
-    def _overview_location(self, weather: dict) -> str:
-        city = str(weather.get("city", "")).strip()
-        if city:
-            return city
-        return self._weather_location_label() or "PIBOARD"
-
-    @staticmethod
-    def _overview_sync_value(weather: dict, calendar: dict) -> str:
-        live = sum(1 for item in (weather, calendar) if item.get("state") == "LIVE")
-        stale = sum(1 for item in (weather, calendar) if item.get("state") == "STALE")
-        if live == 2:
-            return "WX/CAL LIVE"
-        if live:
-            return "PARTIAL"
-        if stale:
-            return "STALE"
-        return "WAITING"
-
-    def _overview_status(self, weather: dict, calendar: dict) -> tuple:
-        value = self._overview_sync_value(weather, calendar)
-        if value == "WX/CAL LIVE":
-            return "LIVE", "green"
-        if value == "STALE":
-            return "STALE", "orange"
-        if value == "WAITING":
-            return "WAITING", "orange"
-        return "PARTIAL", "orange"
-
-    def _overview_status_color(self, weather: dict, calendar: dict) -> str:
-        return self._overview_status(weather, calendar)[1]
 
     @staticmethod
     def _linked_source_data(provider):

@@ -169,6 +169,9 @@ body {
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 10px;
 }
+.health-line { display: flex; flex-wrap: wrap; gap: 8px 20px; margin: 12px 0; font-size: 13px; }
+.health-line span { padding: 3px 0; }
+.cycle-options summary { cursor: pointer; padding: 12px 0; color: var(--muted); }
 .metric {
   border-left: 2px solid var(--border);
   padding: 11px 12px;
@@ -426,8 +429,11 @@ textarea { min-height: 78px; resize: vertical; }
         <button class="btn btn-outline" data-action="refresh-all"><img class="ui-icon" src="/static/icons/refresh-cw.svg" alt="">刷新状态</button>
       </div>
       <div class="summary-strip" id="display-summary"></div>
-      <h2 class="section-title">轮播设置</h2>
-      <div id="cycle-panel"></div>
+      <div id="source-health" class="health-line" role="status"></div>
+      <details class="cycle-options">
+        <summary>轮播设置</summary>
+        <div id="cycle-panel"></div>
+      </details>
       <h2 class="section-title">展示页面</h2>
       <div class="grid two" id="page-cards"></div>
     </section>
@@ -439,6 +445,7 @@ textarea { min-height: 78px; resize: vertical; }
         </div>
         <button class="btn btn-outline" data-action="reload-sources"><img class="ui-icon" src="/static/icons/refresh-cw.svg" alt="">重新加载</button>
       </div>
+      <div class="health-line" id="sources-health"></div>
       <div class="grid" id="source-list"></div>
     </section>
 
@@ -449,6 +456,7 @@ textarea { min-height: 78px; resize: vertical; }
         </div>
         <button class="btn btn-outline" data-action="refresh-device-status"><img class="ui-icon" src="/static/icons/refresh-cw.svg" alt="">刷新设备状态</button>
       </div>
+      <div id="status-health" class="health-line"></div>
       <div class="status-grid" id="status-grid"></div>
     </section>
 
@@ -482,6 +490,20 @@ textarea { min-height: 78px; resize: vertical; }
             <div class="field">
               <label for="brightness">亮度 <output id="brightness-value" class="brightness-value" for="brightness">100%</output></label>
               <input type="range" id="brightness" min="0.1" max="1" step="0.05" value="1">
+            </div>
+            <div class="field">
+              <label for="language">看板语言</label>
+              <select id="language">
+                <option value="hybrid">中英融合</option>
+                <option value="en">经典英文</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="overview_rail">概览中的铁路信息</label>
+              <select id="overview_rail">
+                <option value="show">显示车次和来源状态</option>
+                <option value="hide">仅在列车页和状态页查看</option>
+              </select>
             </div>
             <div class="field">
               <label for="color_theme">颜色主题</label>

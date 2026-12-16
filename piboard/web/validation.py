@@ -22,6 +22,10 @@ def number(value, field):
 
 def settings(data):
     object_value(data)
+    if "overview_rail" in data and not isinstance(data["overview_rail"], bool):
+        raise ValueError("Invalid overview_rail")
+    if "language" in data:
+        choice(data["language"], ("hybrid", "en"), "language")
     if "color_theme" in data:
         choice(data["color_theme"], ("amber", "green", "white"), "color_theme")
     if "animations_enabled" in data and not isinstance(data["animations_enabled"], bool):

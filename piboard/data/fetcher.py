@@ -129,10 +129,17 @@ class DataFetcher:
         try:
             content = provider.fetch()
             provider._cached_content = content
+            provider.refresh_failed = content.source_error
+            if not content.source_error:
+                provider.last_success = getattr(content.payload, "fetched_at", None) or time.time()
             app_state.set_dirty(True)
+            if content.source_error:
+                return False
             log.debug(f"Fetched: {provider.provider_id}")
             return True
         except Exception as e:
+            provider.refresh_failed = True
+            app_state.set_dirty(True)
             log.error(f"Fetch failed [{provider.provider_id}]: {e}")
             # 保留上次缓存，不重置
             return False
