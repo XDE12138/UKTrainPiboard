@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 640 220">
+  <!-- Two light levels behind the train, all cut from the same 4-unit LED grid. -->
+  <defs>
+    <pattern id="led" width="4" height="4" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.57" fill="white"/>
+    </pattern>
+    <mask id="screen"><rect width="640" height="220" fill="url(#led)"/></mask>
+    <pattern id="windows" width="12" height="16" patternUnits="userSpaceOnUse">
+      <path fill="#9e6324" d="M0 0h4v8H0zM8 0h4v4H8z"/>
+    </pattern>
+    <g id="spoke">
+      <path d="M0 0v-54" stroke-width="2.6"/>
+      <circle cy="-54" r="4" stroke="none" fill="#d28934"/>
+    </g>
+    <g id="quarter">
+      <use xlink:href="#spoke"/><use xlink:href="#spoke" transform="rotate(18)"/>
+      <use xlink:href="#spoke" transform="rotate(36)"/><use xlink:href="#spoke" transform="rotate(54)"/>
+      <use xlink:href="#spoke" transform="rotate(72)"/>
+    </g>
+    <g id="car">
+      <path fill="#ffac35" d="M0 0h128v48H0z"/>
+      <path fill="#211b14" d="M0 8h128v24H0zM0 36h128v4H0zM8 40h12v8H8zM108 40h12v8h-12z"/>
+      <path fill="#ffcd70" d="M8 12h12v16H8zM28 12h20v12H28zM56 12h20v12H56zM84 12h16v12H84zM108 12h12v16h-12z"/>
+      <path fill="#da7a1d" d="M4 48h24v8H4zM100 48h24v8h-24zM40 48h48v4H40z"/>
+    </g>
+  </defs>
+  <g mask="url(#screen)">
+    <!-- City and distant lights -->
+    <path fill="#704721" d="M20 160v-12h20v-8h28v-16h16v-12h8V96h4v16h8v12h20V92h28v24h12V84h8v-8h12v8h8v64h56v-36h36V92h8V72h8V60h12v12h8v20h8v32h64V92h16V72h28v40h40V96h32v16h12V80h16L564 8l8 64h16v40h12V60h40v108z"/>
+    <path fill="url(#windows)" d="M128 100h24v36h-24zM168 92h20v48h-20zM292 96h32v44h-32zM412 76h24v68h-24zM556 80h12v48h-12zM600 64h40v76h-40z"/>
+    <!-- Westminster clock tower -->
+    <g fill="#d18a35">
+      <path d="M344 144V84h-4V48h8V36h4V24h4V12h4V4h4v8h4v12h4v12h4v12h8v36h-4v60z"/>
+      <path fill="#211b14" d="M348 52h28v28h-28zM348 92h4v48h-4zM360 92h4v48h-4zM372 92h4v48h-4zM352 40h20v4h-20z"/>
+      <circle cx="362" cy="66" r="12" fill="#ffce75"/>
+      <path d="M360 56h4v8h8v4h-12z" fill="#211b14"/>
+    </g>
+    <g transform="translate(226 94)" stroke="#ad6e2b" fill="none">
+      <circle r="52" stroke-width="4"/>
+      <use xlink:href="#quarter"/><use xlink:href="#quarter" transform="rotate(90)"/>
+      <use xlink:href="#quarter" transform="rotate(180)"/><use xlink:href="#quarter" transform="rotate(270)"/>
+      <path d="M-20 48 0 0l24 48" stroke="#ec9934" stroke-width="6"/>
+    </g>
+    <g fill="#c78332">
+      <path d="M456 140V80h4v-8h4V60h4v12h4v8h4V60h4V48h4v12h4v20h4v-8h4V60h4v12h4v8h4v60zM532 140V64h8v76zM576 140V52h8v88z"/>
+      <path d="M52 72h12v-4h8v4h8v4H52zM116 48h20v-8h20v4h8v4h8v4h-56zM400 28h16v-8h16v4h12v4h8v4h-52z"/>
+    </g>
+    <path fill="#161819" d="M0 192v-20h88l52-52h500v72z"/>
+    <!-- High-speed train -->
+    <path fill="#ffad34" d="M92 172v-8l52-36h100v48H96z"/>
+    <path fill="#221d16" d="M112 160l32-24h96v24h-80l-16 8h-40zM168 164h76v4h-76z"/>
+    <path fill="#ffe09a" d="M132 152l16-12h20l-8 12zM180 140h12v16h-12zM96 164h12v4H96z"/>
+    <path fill="#a26021" d="M204 140h4v16h-4zM212 140h4v16h-4zM220 140h4v16h-4zM228 140h4v16h-4zM120 176h24v8h-24zM204 176h32v8h-32z"/>
+    <use xlink:href="#car" x="248" y="128"/><use xlink:href="#car" x="380" y="128"/><use xlink:href="#car" x="512" y="128"/>
+    <path fill="#d28a30" d="M28 184h612v4H28zM4 168h76v4H4zM52 156h36v4H52z"/>
+    <path fill="#805024" d="M88 192h552v4H88zM120 196h12v24h-12zM256 196h12v24h-12zM392 196h12v24h-12zM528 196h12v24h-12z"/>
+  </g>
+</svg>

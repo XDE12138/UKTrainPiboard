@@ -98,11 +98,46 @@ async function interactions(page,out) {
   assert.equal(await field.inputValue(),'5');
   assert.equal(await page.locator('.content').evaluate(el=>el.scrollTop),scroll);
   await page.locator('.bottom-nav [data-page="content"]').click();
+  const cycle = page.getByRole('button',{name:'轮播设置',exact:true});
+  await cycle.click();
+  await page.locator('#field_cycle_mock_refresh_interval_sec').fill('45');
+  await cycle.click();
+  await page.getByRole('button',{name:'切换到概览'}).click();
+  await page.locator('[data-card="overview"] .current-label').waitFor();
+  assert.equal(await page.locator('.display-name').textContent(),'概览');
+  await cycle.click();
+  assert.equal(await page.locator('#field_cycle_mock_refresh_interval_sec').inputValue(),'45');
+  await page.getByRole('button',{name:'启用轮播'}).click();
+  await page.waitForFunction(()=>document.querySelector('#display-summary').textContent.includes('每 45 秒切换'));
+  await cycle.click();
+  for (const id of ['overview','train','weather','calendar']) {
+    const toggle = page.locator(`[data-card="${id}"] .edit-page`);
+    await toggle.click();
+    assert.ok(await page.locator(`#editor-${id}`).isVisible());
+    assert.equal(await page.locator('.content').evaluate(el => el.scrollWidth > el.clientWidth+1), false);
+    await toggle.click();
+  }
   const custom = page.locator('[data-card="custom"]');
+  const edit = custom.getByRole('button',{name:'编辑自定义'});
+  await edit.click();
+  assert.equal(await edit.getAttribute('aria-expanded'),'true');
   await custom.getByRole('button',{name:'添加一行'}).click();
   assert.equal(await page.locator(':focus').getAttribute('class'),'row-left');
   await custom.locator('.row-left').last().fill('项目进度 Review');
   await custom.locator('.row-right').last().fill('11:30');
+  await edit.click();
+  assert.equal(await custom.locator('.draft').isVisible(), true);
+  const writes = [];
+  const watchWrites = req => {
+    if (req.method()==='POST' && req.url().includes('/api/source/')) writes.push(req.url());
+  };
+  page.on('request',watchWrites);
+  await custom.getByRole('button',{name:'切换到自定义'}).click();
+  await custom.locator('.current-label').waitFor();
+  page.off('request',watchWrites);
+  assert.deepEqual(writes, [], 'switching pages does not submit drafts');
+  await edit.click();
+  assert.equal(await custom.locator('.row-left').last().inputValue(),'项目进度 Review');
   await page.screenshot({path:path.join(out,'390-custom-edit.png')});
   const save = custom.getByRole('button',{name:'保存并刷新'});
   await page.route('**/api/source/custom/config?wait=1',async route=>{
@@ -116,6 +151,7 @@ async function interactions(page,out) {
   const during = await save.boundingBox();
   assert.equal(during.width,before.width,'button width stays stable during save');
   await page.locator('#notif.success').waitFor();
+  assert.equal(await custom.locator('.draft').isVisible(),false);
   await page.unroute('**/api/source/custom/config?wait=1');
   await page.route('**/api/source/custom/config?wait=1',route=>route.fulfill({status:502,contentType:'application/json',body:'{"error":"刷新失败，请稍后重试。"}'}));
   await custom.locator('.row-left').last().fill('Keep this edit');
@@ -140,7 +176,7 @@ async function interactions(page,out) {
   await page.waitForFunction(()=>document.querySelector('[data-app="system_status"]').getAttribute('aria-pressed')==='true');
   await page.getByRole('button',{name:'展示看板',exact:true}).click();
   await page.waitForFunction(()=>document.querySelector('[data-app="uk_station"]').getAttribute('aria-pressed')==='true');
-  console.log('PASS keyboard accordion, masking, scroll restoration, editing, stable save, error retention, toast placement, layout selection, reduced motion');
+  console.log('PASS keyboard accordion, masking, scroll restoration, all editors, cycle, draft isolation, stable save, error retention, toast placement, layout selection, reduced motion');
 }
 
 main().catch(error=>{console.error(error);process.exitCode=1});

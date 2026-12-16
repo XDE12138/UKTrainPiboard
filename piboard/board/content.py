@@ -11,6 +11,7 @@ class BoardRow:
     right_color: str = "amber"
     highlight: bool = False             # 是否高亮整行（如「下一班」）
     indent: int = 0                     # 左缩进（点数），用于层级展示
+    section: bool = False               # 分组标题，保留与普通行相同的翻页步长
 
 
 @dataclass

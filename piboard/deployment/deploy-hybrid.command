@@ -19,11 +19,13 @@ export COPYFILE_DISABLE=1
   cd piboard
   printf '%s\n' config.py main.py state.py version.py renderer.py > "$tmp/files"
   find apps bindings board data host layouts providers sources web third_party -type f \
-    \( -name '*.py' -o -name '*.html' -o -name '*.js' -o -name '*.svg' -o -name '*.otf' -o -name LICENSE -o -name NOTICE.md \) | LC_ALL=C sort >> "$tmp/files"
+    \( -name '*.py' -o -name '*.html' -o -name '*.js' -o -name '*.css' -o -name '*.svg' -o -name '*.otf' -o -name LICENSE -o -name NOTICE.md \) | LC_ALL=C sort >> "$tmp/files"
   tar -cf - -T "$tmp/files" | tar -xf - -C "$tmp/stage"
 )
 cd "$tmp/stage"
 test -s board/presentation.py
+test -s web/static/console.css
+test -s web/static/night-express.svg
 test ! -e data/state.json
 grep -q 'id="language"' web/templates/index.html
 while IFS= read -r file; do shasum -a 256 "$file"; done < "$tmp/files" > SHA256SUMS

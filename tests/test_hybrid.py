@@ -29,6 +29,13 @@ class HybridTest(unittest.TestCase):
         self.assertEqual(self.view("weather", "en").subtitle, "PARTLY CLOUDY")
         self.assertEqual(self.view("weather").rows[1].right, "-6°C / 5°C")
 
+    def test_section_headers_replace_blank_spacer_rows(self):
+        for key, headers in [('mock', ['WEATHER', 'SCHEDULE', 'RAIL']),
+                             ('calendar', ['今天', '明天']), ('weather', ['FORECAST'])]:
+            rows = self.view(key).rows
+            self.assertEqual([row.left for row in rows if row.section], headers)
+            self.assertTrue(all(row.left or row.right for row in rows))
+
     def test_next_day_and_ongoing(self):
         calendar = self.providers["calendar"].get_content()
         calendar.expires_at = self.now + 86400
