@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+- Both Pi deployment scripts now read the root `VERSION`, record the current Git commit and distinguish local changes from clean, tagged builds. The upgrade script checks the full marker against the running API.
+- The [runtime packager](piboard/deployment/package-runtime.py) builds zipped applications from tagged Git objects with a matching version file and SHA-256 checksums.
+
+## [v0.1.4](https://github.com/XDE12138/UKTrainPiboard/releases/tag/v0.1.4) - 2026-12-16
+
+- Replaced the always-open forms with a responsive list. Switching uses saved settings and retains drafts in the open tab.
+- Added a railway-themed console header, mobile navigation, LED pictograms, section headings and improved text spacing.
+- Verified 52 Python tests and five browser widths. The 74 deployed runtime files on the Raspberry Pi Zero 2 W match commit `2ce80fc` (build `4c5e9d51eb46`).
+
+## [v0.1.3](https://github.com/XDE12138/UKTrainPiboard/releases/tag/v0.1.3) - 2026-12-16
+
+- Added Chinese and English display modes, an optional rail summary and countdowns for upcoming events.
+- Separated connection status, source freshness and train punctuality. Demo events and expired departures stay out of the live overview.
+- Verified 50 Python tests and the console checks. The 72 runtime files come from commit `f14ddcb` (build `5b3966c531c8`).
+
 ## v0.1.2 - 2026-11-12
 
 ### Fixed

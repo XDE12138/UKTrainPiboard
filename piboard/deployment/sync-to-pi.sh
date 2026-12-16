@@ -22,9 +22,6 @@ fi
 REMOTE_USER="${PI_HOST%@*}"
 REMOTE_ROOT="${PIBOARD_REMOTE_ROOT:-/home/${REMOTE_USER}/CC-UK-TR/piboard}"
 SERVICE_NAME="${PIBOARD_SERVICE_NAME:-piboard.service}"
-LOCAL_VERSION="$(cat "${REPO_ROOT}/VERSION" 2>/dev/null || echo unknown)"
-LOCAL_COMMIT="$(git -C "${REPO_ROOT}" rev-parse --short=12 HEAD 2>/dev/null || echo unknown)"
-LOCAL_TAG="$(git -C "${REPO_ROOT}" describe --tags --exact-match HEAD 2>/dev/null || true)"
 BUILD_INFO_TMP="$(mktemp)"
 SERVICE_TMP=""
 cleanup() {
@@ -34,9 +31,15 @@ cleanup() {
   fi
 }
 trap cleanup EXIT
+bash "$LOCAL_ROOT/deployment/build-info.sh" "$REPO_ROOT" sync-to-pi.sh > "$BUILD_INFO_TMP"
 
-echo "Stopping ${SERVICE_NAME} on ${PI_HOST}"
-ssh "${PI_HOST}" "sudo systemctl stop '${SERVICE_NAME}'"
+echo "Preparing ${REMOTE_ROOT} and stopping any existing ${SERVICE_NAME}"
+ssh "${PI_HOST}" "set -eu
+  mkdir -p '${REMOTE_ROOT}'
+  load_state=\$(systemctl show --property=LoadState --value '${SERVICE_NAME}')
+  if [ \"\$load_state\" != not-found ]; then
+    sudo systemctl stop '${SERVICE_NAME}'
+  fi"
 
 echo "Syncing ${LOCAL_ROOT} to ${PI_HOST}:${REMOTE_ROOT}"
 rsync -az \
@@ -50,13 +53,6 @@ rsync -az \
   "${LOCAL_ROOT}/" \
   "${PI_HOST}:${REMOTE_ROOT}/"
 
-cat > "${BUILD_INFO_TMP}" <<BUILD_INFO
-version=${LOCAL_VERSION}
-commit=${LOCAL_COMMIT}
-tag=${LOCAL_TAG}
-deployed_at_utc=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
-source=sync-to-pi.sh
-BUILD_INFO
 rsync -az "${BUILD_INFO_TMP}" "${PI_HOST}:${REMOTE_ROOT}/BUILD_INFO"
 
 echo "Validating synced files"

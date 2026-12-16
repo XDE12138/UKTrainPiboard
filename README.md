@@ -8,25 +8,29 @@
 
 Display weather, personal calendars, UK rail updates and custom text on a retro LED dot-matrix screen inspired by British railway departure boards. Switch pages, configure data sources and adjust the display from a phone or computer on your local network.
 
-![PiBoard overview demo](piboard-deploy-final-overview.png)
+[**v0.1.4 运行包 / Runtime ZIP**](https://github.com/XDE12138/UKTrainPiboard/releases/download/v0.1.4/PiBoard-v0.1.4-runtime.zip) · [SHA-256](https://github.com/XDE12138/UKTrainPiboard/releases/download/v0.1.4/PiBoard-v0.1.4-runtime.zip.sha256) · [全部版本 / All releases](https://github.com/XDE12138/UKTrainPiboard/releases)
 
-![PiBoard weather demo](piboard-deploy-weather.png)
+![PiBoard v0.1.4 console with sample data](piboard/review_artifacts/impeccable/console-1440.png)
+
+![Hybrid overview, weather and calendar with synthetic data](piboard/review_artifacts/hybrid/preview.png)
 
 ## 中文
 
 ### 控制台与点阵屏改版
 
-开发版控制台将五个页面集中在一个列表里。点「切换」使用已保存的设置，点「编辑」展开表单，完成后点「保存并刷新」。[查看新版界面、前后对比与验收记录](docs/impeccable-review.md)。
+控制台将五个页面集中在一个列表里。点「切换」使用已保存的设置，点「编辑」展开表单，完成后点「保存并刷新」。[查看新版界面、前后对比与验收记录](docs/impeccable-review.md)。
 
-### 中英融合预览
+### 中英融合
 
-当前开发版默认使用中英融合，可在控制台「显示设置 → 基础显示」切换经典英文或隐藏概览中的铁路信息。[查看合成样例、状态规则和验证方法](docs/hybrid-display.md)。
+默认使用中英融合，可在控制台「显示设置 → 基础显示」切换经典英文或隐藏概览中的铁路信息。[查看合成样例、状态规则和验证方法](docs/hybrid-display.md)。
 
 ### 项目与版本
 
 项目面向 Raspberry Pi Zero 2W，使用 Python、pygame 和 SDL2 `kmsdrm` 直接驱动屏幕，无需桌面环境或浏览器；也支持在电脑上窗口预览。真实数据需要配置对应来源，演示数据会明确标注。
 
-当前版本：**`v0.1.2`**，显示与运行修复版。完整运行修复已在 Pi 验证，保留用户私有配置；天气和私人日历读取通过，铁路上游当前 HTTP 500，显示 WAIT，不宣称铁路 live 可用。
+当前正式版为 [**v0.1.4**](https://github.com/XDE12138/UKTrainPiboard/releases/tag/v0.1.4)。如需保留旧控制台的中英融合版，可下载 [v0.1.3 运行包](https://github.com/XDE12138/UKTrainPiboard/releases/download/v0.1.3/PiBoard-v0.1.3-runtime.zip)。
+
+这两版请优先下载带 `-runtime.zip` 的附件，解压到新目录。GitHub 自动生成的源码归档保留了标签当时的 `VERSION` 文件，内容为 `v0.1.2`。运行包的版本号来自标签，程序文件与对应标签一致。下载同名 `.sha256` 文件后，可在下载目录运行 `shasum -a 256 -c PiBoard-v0.1.4-runtime.zip.sha256`。
 
 ### 能展示什么
 
@@ -40,17 +44,17 @@ Web 控制台端口固定为 `8080`，常用检查端点为 `/api/state`、`/api
 
 ### 本地运行
 
-在仓库根目录打开终端，然后运行：
+在解压后的运行包或仓库根目录打开终端，运行以下命令。
 
 ```bash
 cd piboard
-pip install -r requirements.txt
+python3 -m pip install -r requirements.txt
 python3 main.py --window
 ```
 
 打开 `http://localhost:8080` 查看 Web 控制台。
 
-回到仓库根目录运行最小检查（另开终端，或先退出程序）：
+以下检查需要完整仓库。在根目录另开终端运行。
 
 ```bash
 python3 -m compileall -q piboard
@@ -61,7 +65,9 @@ python3 -m unittest discover -s tests -p 'test_*.py'
 
 ### 部署到 Pi
 
-在仓库根目录使用同步脚本，将占位值替换为自己的 Pi 用户和地址。部署前备份设备上的私有配置；本次文档更新不会自动部署到 Pi。
+已有 PiBoard 服务的设备建议使用最新 `main` 分支的[自动备份与回退脚本](docs/hybrid-display.md#部署到树莓派)。先运行 `bash piboard/deployment/deploy-hybrid.command --check` 离线检查版本和运行文件。
+
+首次安装服务时，确认设备依赖已就绪，备份已有私有配置，再从本机仓库根目录执行以下命令。
 
 ```bash
 piboard/deployment/sync-to-pi.sh 'pi-user@pi-host-or-ip'
@@ -86,14 +92,15 @@ Environment=SDL_AUDIODRIVER=dummy
 
 | 页面 | 数据边界 |
 |---|---|
-| Overview | 混合摘要；按各来源的配置与缓存结果标注 LIVE / MOCK / WAIT / STALE |
-| Train | 默认 mock/demo；Pi 的 BHM 配置走 Huxley2，但本次主、备用接口均 HTTP 500，概览为 WAIT；历史成功返回不代表当前可用 |
-| Weather | 本次 Pi 已验证 Open-Meteo live，使用已保存的位置；OpenWeatherMap 需要用户自己的 API Key，未验收 |
-| Calendar | 默认 mock/demo；本次 Pi 使用已有私人订阅读取成功，窗口内 0 事件；不公开链接，不代表重复/跨日日历语义完整验收 |
+| Overview | 混合摘要；按各来源的配置与缓存结果标注 LIVE / MOCK / WAIT / STALE / ERROR |
+| Train | 默认演示。接口故障、超时与数据过期单独标明。数据更新成功不代表列车准点 |
+| Weather | 默认走 Open-Meteo。选用 OpenWeatherMap 时需提供自己的 API Key |
+| Calendar | 无订阅时显示演示日程。过期日程不会进入概览 |
 | Custom | 手工内容，不是 live 数据 |
 
 ### 验收记录
 
+- [v0.1.4 控制台和点阵屏](docs/impeccable-review.md) · [v0.1.3 中英融合与状态规则](docs/hybrid-display.md) · [更新日志](CHANGELOG.md)
 - **`v0.1.2` 正式版验收：[docs/v0.1.2.md](docs/v0.1.2.md)**。GitHub Release 附最终版本/commit 的脱敏设备验收 JSON。
 - `v0.1.2-rc.1` 整理及待验收项：[docs/v0.1.2-rc.1.md](docs/v0.1.2-rc.1.md)
 - 点阵字体前后对比：[字体审查记录](docs/font-review-2026-11-11.md)；下载仓库后可直接打开 [交互对比页](piboard/review_artifacts/font-review-2026-11-11/index.html)。GitHub 文件页本身不执行该 HTML。
@@ -107,12 +114,12 @@ Environment=SDL_AUDIODRIVER=dummy
 
 ### 当前限制
 
-- 本版不新增页面和数据源；Pi 的五页切换、整合回归和配置恢复已验证。公开截图是 Pi 离屏渲染的安全示例，不是物理屏幕照片。
+- 截图使用离线示例数据。设备验收反映检查时的运行状态，实时来源的可用性会变化。
 - Calendar 默认配置是 mock；私人订阅不会随源码同步。重复事件和跨日事件尚未完整支持。
 - Train live 依赖公开 Huxley2 兼容服务可用性；当前默认 endpoint 已切到短期替代服务，并保留原 Azure endpoint 作为 fallback。
 - 控制台没有登录保护，只适用于受信任的局域网，不应直接暴露到公网。浏览器定位需要安全访问环境；普通局域网 HTTP 可改用手动城市。
 - 写入 API 已补结构、字段类型和枚举校验；多端并发设置冲突及 OpenWeatherMap 概览兼容性仍有已知缺口，详见审计记录。
-- 资源占用尚未达到全部设计目标；本次短采样约 6.4% 单核 CPU、115 MiB RSS，不等于长期性能验收。
+- 当前版本未做长期负载测试。以往版本的短时采样见对应验收记录。
 - 运行时横竖屏切换仍需要重启进程。
 
 更多实现细节见 [piboard/README.md](piboard/README.md)。
@@ -123,7 +130,9 @@ Environment=SDL_AUDIODRIVER=dummy
 
 PiBoard targets the Raspberry Pi Zero 2W. It renders directly to the screen using Python, pygame and SDL2's `kmsdrm` backend, without a desktop environment or browser on the Pi. A windowed preview is also available on a computer. Live data requires the corresponding sources to be configured; demo data is explicitly labelled.
 
-Current version: **`v0.1.2`**, a display and runtime fix release. The integrated runtime fixes have been verified on Pi with private configuration preserved. Weather and private calendar fetching passed; both train upstreams currently return HTTP 500, so Overview shows WAIT. Live train availability is not claimed.
+[**v0.1.4**](https://github.com/XDE12138/UKTrainPiboard/releases/tag/v0.1.4) adds a responsive console, separate switch and edit controls, and clearer LED headings. [v0.1.3](https://github.com/XDE12138/UKTrainPiboard/releases/tag/v0.1.3) introduced the hybrid Chinese and English display with the previous console.
+
+Choose the `-runtime.zip` attachment and extract it into a new directory. The runtime files match the tagged code. The bundled `VERSION` comes from the release tag. GitHub's automatic source archives for these two tags retain the original `v0.1.2` marker. Download the matching checksum and run `shasum -a 256 -c PiBoard-v0.1.4-runtime.zip.sha256` in the download directory.
 
 ### What It Displays
 
@@ -137,17 +146,17 @@ The web console listens on port **`8080`**. Diagnostic endpoints include `/api/s
 
 ### Run Locally
 
-Open a terminal at the repository root, then run:
+Run these commands from the extracted runtime directory or repository root.
 
 ```bash
 cd piboard
-pip install -r requirements.txt
+python3 -m pip install -r requirements.txt
 python3 main.py --window
 ```
 
 Open `http://localhost:8080` to use the web console.
 
-Run the minimal checks from the repository root in another terminal, or after stopping the app:
+The following checks require a full checkout. Run them in a second terminal at the repository root.
 
 ```bash
 python3 -m compileall -q piboard
@@ -158,7 +167,9 @@ python3 -m unittest discover -s tests -p 'test_*.py'
 
 ### Deploy To Pi
 
-Run the sync script from the repository root, replacing the placeholder with your Pi user and address. Back up the device's private configuration first. This documentation update does not deploy anything to the Pi.
+Use the latest `main` checkout for deployment tools. For an existing installation, run `bash piboard/deployment/deploy-hybrid.command --check` locally, then set `PIBOARD_PI_HOST` and run the same command without `--check`. It backs up the existing app and rolls back on a failed upgrade.
+
+For first-time service installation, prepare the dependencies on the Pi, back up any existing private configuration and run the following command from your local checkout.
 
 ```bash
 piboard/deployment/sync-to-pi.sh 'pi-user@pi-host-or-ip'
@@ -183,14 +194,15 @@ Environment=SDL_AUDIODRIVER=dummy
 
 | Page | Data boundary |
 |---|---|
-| Overview | Mixed summary; LIVE / MOCK / WAIT / STALE reflect each configured source and its cached result |
-| Train | Mock/demo by default. The Pi uses Huxley2 for BHM, but both endpoints returned HTTP 500 in this check; Overview shows WAIT. Earlier successful responses do not establish current availability |
-| Weather | Open-Meteo live passed on Pi using the saved location. OpenWeatherMap needs your own API key and remains unverified |
-| Calendar | Mock/demo by default. The existing private subscription fetched successfully on Pi, with 0 events in the current window. Its URL stays private; complete recurrence/multi-day semantics are not claimed |
+| Overview | Mixed summary. LIVE / MOCK / WAIT / STALE / ERROR reflect each configured source and its cached result |
+| Train | Demo by default. Live feeds can fail or expire. A successful refresh says nothing about punctuality |
+| Weather | Open-Meteo by default. OpenWeatherMap requires your own key |
+| Calendar | Demo without a subscription. Expired events are excluded from the overview |
 | Custom | Manual content, not live data |
 
 ### Acceptance And Review Records
 
+- [v0.1.4 console and display review](docs/impeccable-review.md) · [v0.1.3 hybrid display](docs/hybrid-display.md) · [Changelog](CHANGELOG.md)
 - **[v0.1.2 release acceptance](docs/v0.1.2.md)**. The GitHub Release includes redacted device acceptance JSON for the final version/commit.
 - [v0.1.2-rc.1 candidate and pending checks](docs/v0.1.2-rc.1.md)
 - [Font review and before/after evidence](docs/font-review-2026-11-11.md). After downloading the repository, open the [interactive comparison](piboard/review_artifacts/font-review-2026-11-11/index.html) locally; GitHub's file viewer does not execute the HTML.
@@ -206,12 +218,12 @@ Never commit `piboard/data/state.json`, `piboard/BUILD_INFO`, private iCal URLs,
 
 ### Current Limitations
 
-- This release adds no pages or data-source types. Five-page switching, integrated regressions and configuration restoration passed on Pi. Public screenshots are safe offscreen Pi renders, not panel photographs.
+- Screenshots use offline sample data. Device checks reflect a point in time. Live feeds can change availability.
 - Calendar defaults to mock data. Private subscriptions are not synced with source code. Recurring and multi-day events are not fully supported.
 - Live train data depends on public Huxley2-compatible service availability. The default is a short-term replacement endpoint, with the original Azure endpoint retained as a fallback.
 - The console has no authentication and is intended only for a trusted LAN. Do not expose it directly to the public Internet. Browser geolocation requires a secure context; use manual city entry over ordinary LAN HTTP.
 - Write APIs now validate object structure, field types and enum values. Concurrent settings conflicts and OpenWeatherMap overview compatibility remain known gaps; see the runtime audit.
-- Resource usage does not meet every design target: a short sample measured about 6.4% of one CPU core and 115 MiB RSS. This is not a long-duration performance certification.
+- Long-duration performance remains unverified. Historical measurements are recorded with the corresponding releases.
 - Changing between portrait and landscape still requires a process restart.
 
 For implementation details, see the [technical guide](piboard/README.md), whose main body is in Chinese.

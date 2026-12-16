@@ -40,7 +40,7 @@ This detailed technical guide is in Chinese. For a bilingual introduction, setup
 
 **核心问题**：Zero 2W 资源有限，本项目绕开桌面环境，直接使用 pygame SDL2 kmsdrm 后端渲染，以低静止占用为目标；性能目标不代表当前版本已达标。
 
-**视觉定位**：完全还原英国火车站 LED 点阵报站屏风格——自定义 5×7 / 7×9 点阵字体，每个像素渲染为带高光的圆点，背景 #080808，琥珀色主光 #FF9500，暗点 #1C1000。车站大屏风格是系统内置的第一套「主题」，未来可扩展更多主题。
+**视觉定位**：完全还原英国火车站 LED 点阵报站屏风格——自定义 5×7 / 7×9 点阵字体，页眉使用 3×3 方灯，其余字号使用圆灯，背景 #080808，琥珀色主光 #FF9500，暗点 #1C1000。车站大屏风格是系统内置的第一套「主题」，未来可扩展更多主题。
 
 **控制方式**：手机或电脑在局域网内访问 Web 控制台（Flask + WebSocket），无需连接键盘鼠标到 Pi。
 
@@ -48,14 +48,14 @@ This detailed technical guide is in Chinese. For a bilingual introduction, setup
 
 ## 当前版本与验收状态
 
-- 当前版本为 `v0.1.2`，整合运行审计、视觉优化和人工批准的字体修正，没有新增页面或数据源。
-- 完整运行修复已在 Pi 通过 41 项回归、10 项 smoke、五页切换及私人配置恢复检查，见 [v0.1.2 验收记录](../docs/v0.1.2.md)。铁路上游仍 HTTP 500，不能把“已部署”理解为所有外部服务可用。
+- 当前正式版本为 [v0.1.4](https://github.com/XDE12138/UKTrainPiboard/releases/tag/v0.1.4)。[v0.1.3](../docs/hybrid-display.md) 引入中英融合显示，v0.1.4 更新了[控制台和点阵屏](../docs/impeccable-review.md)。
+- 下载这两版请使用带 `-runtime.zip` 的附件。GitHub 自动生成的标签源码仍带旧版号。部署脚本使用最新 `main`。
 - Web 控制台端口固定为 `8080`，验收检查以 `/api/state` 和 `/api/device-status` 为主。
 - 当前 MVP 是低功耗展示版：`single/mock + cycle`，默认轮换 `overview/train/weather/calendar`，动画关闭。
 - 运行版本可通过 `/api/version` 和 `/api/device-status.version` 回读；Pi 同步脚本会生成 `BUILD_INFO`。
-- 天气无 API Key 时走 Open-Meteo live path；本次在 Pi 使用已有保存位置获取成功。
+- 天气无 API Key 时走 Open-Meteo live path；可在控制台选择自动定位或手动城市。
 - Train 的 mock/demo 板面会显示 `DEMO` 和 `Rail demo data (mock)`；当前 `main` 使用 Huxley2 兼容 live endpoint，原 Azure endpoint 保留为 fallback。
-- Calendar 无 iCal URL 时是 mock/demo；本次 Pi 现有私人订阅读取通过，窗口内 0 事件，未公开链接或宣称完整重复/跨日语义验收。
+- Calendar 无 iCal URL 时展示演示日程。私人订阅不会打进运行包。
 - 亮度滑杆已通过 host-level dimming overlay 生效，持久化字段是 `device_settings.brightness`，范围 `0.1-1.0`。
 - v0.1.1 验收记录见 `../docs/v0.1.1.md`；v0.1-demo 历史记录见 `../docs/v0.1-demo.md`。
 - `data/state.json` 是本机私有运行态，不能提交；公开示例配置是 `data/state.example.json`。
@@ -264,20 +264,17 @@ Dual 布局的方向感知基于 `is_portrait(w, h)`（`h > w` 即为竖屏）�
 
 访问 `http://<Pi的IP>:8080`
 
-**Display 页**：选择布局（Single/Dual/Carousel），为每个 Slot 绑定 Provider，点击 Apply 生效。
-
-**Content 页**：配置各 Provider 参数。Train Provider 配置面板有专属的琥珀色车站大屏风格区分。修改后点 Save，自动触发数据刷新。
-
-**Settings 页**：
-- 亮度、颜色主题（Amber / Green / White）、动画开关
-- 屏幕方向切换（Landscape / Portrait）——修改后需重启 PiBoard 生效
-
-WebSocket 实时双向通信，所有设置即时推送到 Pi 屏幕，断线自动重连。
+- **看板控制** 提供五个页面入口。「切换」使用已保存的配置。「编辑」展开表单并保留本页会话的草稿。重载网页前请先保存。
+- **数据源** 管理来源配置，可单独刷新。更新状态和列车准点状态分开显示。
+- **设备状态** 显示主机运行状态、来源状态、亮度与语言。WebSocket 断线后自动重连。
+- **显示设置** 管理运行页面、亮度、主题、语言、动画和屏幕方向。方向修改后需要重启看板。选择布局和槽位后点击「应用布局」。
 
 ### API 端点
 
 ```
-GET  /api/state                   # 完整状态 JSON
+GET  /api/version                 # 版本、提交、标签和部署来源
+GET  /api/device-status           # 设备和各数据源的运行状态
+GET  /api/state                   # 完整状态 JSON，含私有配置
 GET  /api/providers               # 已注册 Provider 列表及 schema
 POST /api/layout                  # { "layout": "dual", "slots": ["train", "weather"] }
 POST /api/provider/<id>/config    # 更新 Provider 配置
@@ -323,11 +320,11 @@ WS   /ws                          # 双向实时通信
 - [x] Pi direct kmsdrm 竖屏验收（`--portrait --display-rotate 90`）
 
 ### Web 控制台
-- [x] 控制台四个视图（页面内容 / 数据源 / 设备状态 / 显示设置）
-- [x] 桌面左侧边栏 + 手机底部导航栏（响应式自动切换）
+- [x] 控制台四个视图（看板控制 / 数据源 / 设备状态 / 显示设置）
+- [x] 桌面顶部导航栏 + 手机底部导航栏（响应式自动切换）
 - [x] 布局选择 + Slot 绑定 + 一键应用
 - [x] Provider 配置表单（按 schema 自动生成）
-- [x] Train Provider 配置面板独立琥珀色车站风格
+- [x] 点阵列车状态区与可展开的页面列表
 - [x] 自定义 Provider 行编辑器（动态增删行）
 - [x] 全局设置（亮度、主题、动画、屏幕方向）
 - [x] WebSocket 实时双向通信 + 断线自动重连
@@ -371,7 +368,7 @@ WS   /ws                          # 双向实时通信
 | **竖屏运行时不可切换** | `pygame.display.set_mode()` 只能在启动时设置尺寸 | 在 Web 控制台 Settings 页修改 orientation，重启后按 `device_settings.orientation` 自动恢复。`--portrait` 仅用于一次性临时调试，不是长期方案 |
 | **字体覆盖限制** | 原生 bitmap 以 ASCII 和 `°` 为主，其他字符使用随附字体回退 | 常用中英混排已抽查，不能保证所有 Unicode 字形和组合字符 |
 | **Carousel 第一次切换无过渡** | `_prev_surf` 首次为 None | 低影响，仅首次切换无动画 |
-| **铁路上游不可用** | 本次 BHM 主、备用接口均 HTTP 500 | 显示 WAIT/不可用状态，不冒充 live；服务恢复后按原刷新周期重试 |
+| **铁路上游不可用** | 实时接口可能超时或报错 | 标明等待、失败或过期，按配置的刷新周期重试 |
 | **写入接口与多端冲突** | 已补结构、类型、枚举校验；多端同时保存仍可能覆盖 | 仅限受信任局域网，优先单一控制端；不是完整权限/业务校验系统 |
 | **日历与可选天气路径** | 重复/跨日事件未完整展开，OWM 概览契约不一致 | 不宣称完整 iCal/OWM 验收；默认天气优先使用 Open-Meteo |
 | **state.json 并发写入** | ~~多个事件同时触发 save() 可能竞争~~ | Task 10 已修复：串行化（persist_lock）+ 临时文件原子替换（os.replace），文件不会出现半写状态 |
@@ -502,6 +499,8 @@ from providers.my_provider import MyProvider
 ---
 
 ## 部署到树莓派
+
+已有服务请先看[保留配置的升级步骤](../docs/hybrid-display.md#部署到树莓派)。下列安装命令用于新设备。
 
 ```bash
 # 1. 在 Pi 上克隆代码
