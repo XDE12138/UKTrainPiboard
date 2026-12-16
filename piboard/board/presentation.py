@@ -123,7 +123,7 @@ def _calendar(c, raw, now):
         day, when, name, detail = entry.labels(today, True)
         if section != day:
             section = day
-            rows.append(Row(day, left_color="dim"))
+            rows.append(Row(day, section=True))
         if entry is not focus and not entry.ongoing and entry.event.start_at:
             start, end = entry.event.start_at, entry.event.end_at
             detail = _duration(max(0, int((end.timestamp() - start.timestamp()) // 60))) if end else ""
@@ -156,10 +156,10 @@ def _weather(c, raw):
     if uv:
         rows.append(Row("紫外线", uv, right_color="orange"))
     if len(raw.forecast) > 1:
-        rows.extend([Row(""), Row("FORECAST", "低温 / 高温", "dim", "dim")])
+        rows.append(Row("FORECAST", "低温 / 高温", section=True))
         rows.extend(Row(WEEK.get(day.upper(), day), f"{lo} / {hi}") for day, hi, lo in raw.forecast[1:])
     elif c.footer == "OpenWeather" and len(c.rows) > 4:
-        rows.append(Row("FORECAST", "正午预报", "dim", "dim"))
+        rows.append(Row("FORECAST", "正午预报", section=True))
         rows.extend(replace(r, left=WEEK.get(r.left.upper(), r.left)) for r in c.rows[4:])
     return replace(c, title=f"{raw.temperature}{unit}", subtitle=_condition(raw),
                    subtitle_color="white", page_label=_city(raw), rows=rows, ticker=None, status_text="")
@@ -227,7 +227,7 @@ def overview(providers, health, now, zh):
         subtitle = ("暂无后续安排" if zh else "NO UPCOMING EVENTS") if calendar else ""
         page = ""
     if weather:
-        rows.append(Row("WEATHER", _city(weather) if zh else weather.city, "dim", "dim"))
+        rows.append(Row("WEATHER", _city(weather) if zh else weather.city, section=True))
         rows.append(Row(f"{weather.temperature}{weather.unit_sym}  " +
                         (_condition(weather) if zh else weather.description),
                         ("体感 " if zh else "FEELS ") + f"{weather.feels_like}{weather.unit_sym}"))
@@ -236,7 +236,7 @@ def overview(providers, health, now, zh):
             rows.append(Row("今日低温 / 高温" if zh else "LOW / HIGH", f"{lo} / {hi}"))
     remaining = [e for e in agenda if e is not focus]
     if remaining:
-        rows.extend([Row(""), Row("SCHEDULE", left_color="dim")])
+        rows.append(Row("SCHEDULE", section=True))
         for entry in remaining[:3]:
             day, when, name, _ = entry.labels(today, zh)
             rows.append(Row(when + "  " + name, day))
@@ -247,7 +247,7 @@ def overview(providers, health, now, zh):
             label = "CANCELLED" if dep.is_cancelled else dep.estimated_dep or "TIME UNKNOWN"
             if ":" in label:
                 label = "EXP " + label + " UK"
-        rows.extend([Row(""), Row("RAIL", train.station_crs, "dim", "dim"),
+        rows.extend([Row("RAIL", train.station_crs, section=True),
                      Row(dep.destination, dep.scheduled_dep + " UK", right_color=color),
                      Row(label, left_color=color)])
     alerts.sort(key=lambda a: ("ERROR", "STALE", "WAIT").index(a[1]))

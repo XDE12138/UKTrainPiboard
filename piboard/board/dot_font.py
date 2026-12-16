@@ -2,7 +2,7 @@
 点阵字体渲染引擎
 参照英国火车站 LED 点阵屏视觉特征：
   - 5×7 点阵（SMALL/MEDIUM）  或  7×9 点阵（LARGE/XLARGE）
-  - 每个"像素"渲染为小圆点（pygame.draw.circle），非方块
+  - 页眉使用 3×3 方灯，其余字号使用圆灯
   - 圆点半径 = (间距-1)//2，确保相邻圆点之间有 1px 间隙，还原独立 LED 外观
   - 亮点：使用传入主题色
   - 暗点：#1C1000（模拟未点亮 LED）
@@ -24,7 +24,7 @@ BG_COLOR  = (8,   8,   8)  # #080808
 # ---------------------------------------------------------------------------
 class FontSize:
     SMALL  = "SMALL"    # 5×7  点阵，间距 3px，半径 1px
-    MEDIUM = "MEDIUM"   # 5×7  点阵，间距 4px，半径 1px
+    MEDIUM = "MEDIUM"   # 5×7  点阵，间距 4px，亮点 3×3
     LARGE  = "LARGE"    # 7×9  点阵，间距 5px，半径 2px
     XLARGE = "XLARGE"   # 7×9  点阵，间距 7px，半径 3px
 
@@ -39,7 +39,7 @@ _SIZE_CONFIG = {
 
 _TRACKING_PX = {
     FontSize.SMALL: 2,
-    FontSize.MEDIUM: 1,
+    FontSize.MEDIUM: 2,
     FontSize.LARGE: 2,
     FontSize.XLARGE: 3,
 }
@@ -471,7 +471,7 @@ def _render_char(char: str, size: str,
 
     半径公式：radius = max(1, (spacing-1)//2)
       SMALL  (3px): radius=1 → 圆直径2px，相邻间距1px  ✓ 独立圆点
-      MEDIUM (4px): radius=1 → 圆直径2px，相邻间距2px  ✓ 独立圆点
+      MEDIUM (4px): 点亮时使用 3×3 灯珠，留 1px 间距，与页眉图标对齐
       LARGE  (5px): radius=2 → 圆直径4px，相邻间距1px  ✓ 独立圆点
       XLARGE (7px): radius=3 → 圆直径6px，相邻间距1px  ✓ 独立圆点
     """
@@ -509,7 +509,9 @@ def _render_char(char: str, size: str,
             bit = (bm_row >> (bm_cols - 1 - col_i)) & 1
             cx = col_i * spacing + spacing // 2
             cy = row_i * spacing + spacing // 2
-            if bit:
+            if bit and size == FontSize.MEDIUM:
+                surf.fill(color, (cx - 2, cy - 2, 3, 3))
+            elif bit:
                 pygame.draw.circle(surf, color, (cx, cy), radius)
             else:
                 pygame.draw.circle(surf, DOT_OFF, (cx, cy), radius)

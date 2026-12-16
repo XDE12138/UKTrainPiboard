@@ -52,6 +52,18 @@ class VisualRegressionTests(unittest.TestCase):
                     for rect in rects:
                         self.assertTrue(region.contains(rect), (name, label, (w,h), region, rect))
 
+    def test_header_icon_yields_to_long_text(self):
+        from board.content import BoardContent
+        renderer = BoardRenderer(COLORS)
+        for label, expected_x in [('RAIL', 60), ('DEMO DEPARTURES', 12)]:
+            content = BoardContent(provider_id='train', header_left=label, header_right='08:35')
+            screen = pygame.Surface((480, 60))
+            with patch('board.board_renderer.render_text') as left, patch(
+                    'board.board_renderer.render_text_right_aligned') as right:
+                renderer._draw_header(screen, content, 0, 0, 480, 60)
+            self.assertEqual(left.call_args.args[1:3], (label, expected_x))
+            self.assertEqual(right.call_args.args[2], 468)
+
     def test_mixed_glyphs_are_centered_without_resizing(self):
         from board.dot_font import _render_char
         for size in [FontSize.SMALL, FontSize.MEDIUM, FontSize.LARGE, FontSize.XLARGE]:

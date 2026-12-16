@@ -3,7 +3,7 @@
 
 布局（从上到下，portrait-first）：
   顶部栏     8%   header_left / header_right       MEDIUM
-  标题区    14%   title / subtitle / page_label     LARGE / SMALL
+  标题区 约 17%   title / subtitle / page_label     LARGE / SMALL
   内容行   余量   rows（左右两列，自动行高）          SMALL
   底部区按实际来源、状态、ticker 和车厢行计算
 """
@@ -26,9 +26,14 @@ def _resolve_color(color_name: str, theme_colors: dict) -> Tuple[int, int, int]:
 
 
 # ---------------------------------------------------------------------------
-# 高亮行背景颜色
-# ---------------------------------------------------------------------------
-HIGHLIGHT_BG = (40, 28, 0, 75)
+# Nine-by-nine platform pictograms. Each lit cell uses the medium LED pitch.
+_HEADER_MARKS = {
+    "mock:overview": (0x1EF, 0x129, 0x129, 0x1EF, 0, 0x1EF, 0x129, 0x129, 0x1EF),
+    "train": (0x07C, 0x0FE, 0x082, 0x082, 0x0FE, 0x0AA, 0x07C, 0x044, 0x082),
+    "weather": (0x010, 0x092, 0x038, 0x044, 0x145, 0x044, 0x038, 0x092, 0x010),
+    "calendar": (0x044, 0x1FF, 0x145, 0x1FF, 0x101, 0x155, 0x101, 0x155, 0x1FF),
+    "custom": (0x1FF, 0x111, 0x111, 0x010, 0x010, 0x010, 0x010, 0x010, 0x07C),
+}
 
 # ---------------------------------------------------------------------------
 # 渲染器主类
@@ -43,6 +48,10 @@ class BoardRenderer:
 
     def __init__(self, colors: dict):
         self.colors = colors
+        primary = colors["amber"]
+        self._line = tuple(12 + channel // 5 for channel in primary)
+        self._band = tuple(9 + channel // 10 for channel in primary)
+        self._focus = tuple(10 + channel // 6 for channel in primary)
         self._substrate_cache: dict = {}  # {(w,h): pygame.Surface}
 
     # ------------------------------------------------------------------
@@ -54,7 +63,7 @@ class BoardRenderer:
         if key not in self._substrate_cache:
             surf = pygame.Surface((w, h))
             surf.fill((8, 8, 8))
-            dot_color = (20, 13, 3)
+            dot_color = (19, 18, 16)
             for cy in range(1, h, 3):
                 for cx in range(1, w, 3):
                     surf.set_at((cx, cy), dot_color)
@@ -120,7 +129,9 @@ class BoardRenderer:
         char_h = max([measure_text("A", FontSize.SMALL)[1]] + [
             measure_text(row.left + row.right, FontSize.SMALL)[1]
             for row in content.rows])
-        cap = 50 if surface_h >= 800 else 38
+        # Allow more leading on sectioned timetables and short lists.
+        roomy = len(content.rows) < 10 or any(row.section for row in content.rows)
+        cap = (74 if roomy else 50) if surface_h >= 800 else 38
         return min(cap, max(char_h + 8,
                             area_h // max(len(content.rows), 1)))
 
@@ -166,6 +177,18 @@ class BoardRenderer:
             header_right = fit_text(header_right, FontSize.MEDIUM, right_limit)
         right_w, _ = measure_text(header_right, FontSize.MEDIUM)
         left_limit = usable_w - right_w - (12 if header_right else 0)
+        # Never sacrifice a station name or warning to make room for a pictogram.
+        mark = _HEADER_MARKS.get(content.provider_id)
+        if mark and header_left and measure_text(header_left, FontSize.MEDIUM)[0] + 48 <= left_limit:
+            color = _resolve_color(content.header_color, c)
+            top = y + (h - 36) // 2
+            for i, bits in enumerate(mark):
+                for j in range(9):
+                    if bits & (256 >> j):
+                        surface.fill(color, (x + pad + j * 4, top + i * 4, 3, 3))
+            x += 48
+            w -= 48
+            left_limit -= 48
         header_left = fit_text(header_left, FontSize.MEDIUM, left_limit)
         char_h = measure_text(header_left + header_right, FontSize.MEDIUM)[1]
         mid_y = y + max(0, (h - char_h) // 2)
@@ -176,7 +199,7 @@ class BoardRenderer:
         if header_right:
             render_text_right_aligned(surface, header_right,
                                       x + w - pad, mid_y,
-                                      FontSize.MEDIUM, _resolve_color("amber", c))
+                                      FontSize.MEDIUM, _resolve_color("white", c))
 
     @staticmethod
     def _resolve_header_text(text: str, clock_format: Optional[str]) -> str:
@@ -221,25 +244,13 @@ class BoardRenderer:
         title_char_h = measure_text(self._resolve_title_text(content).upper(), title_font)[1]
         sub_char_h = measure_text((content.subtitle or "") + (content.page_label or ""), FontSize.SMALL)[1]
 
-        PREF_TOP_PAD = 6
-        PREF_GAP     = 4
-
-        if content.subtitle:
-            needed = title_char_h + PREF_GAP + sub_char_h
-            avail  = h - PREF_TOP_PAD
-            if avail >= needed:
-                base_y = y + PREF_TOP_PAD
-                gap = PREF_GAP
-            else:
-                gap = max(2, h - title_char_h - sub_char_h - 4)
-                base_y = y + max(2, (h - title_char_h - gap - sub_char_h) // 2)
-        else:
-            base_y = y + PREF_TOP_PAD
-            gap = PREF_GAP
-
-        base_y = max(y + 2, base_y)
-
         title_raw = self._resolve_title_text(content)
+        gap = 12 if h >= 110 else 8
+        group_h = title_char_h if title_raw else 0
+        if content.subtitle or content.page_label:
+            group_h += sub_char_h + (gap if title_raw else 0)
+        base_y = y + (h - group_h) // 2
+
         if title_raw:
             # LARGE / XLARGE 必须 uppercase
             title_text = title_raw.upper() if title_font in (FontSize.LARGE, FontSize.XLARGE) else title_raw
@@ -248,7 +259,7 @@ class BoardRenderer:
                         title_font,
                         _resolve_color(content.title_color, c))
         if content.subtitle or content.page_label:
-            sub_y = base_y + title_char_h + gap if title_raw else y + 8
+            sub_y = base_y + title_char_h + gap if title_raw else base_y
             usable_w = max(0, w - 2 * pad)
             page_label = fit_text(content.page_label, FontSize.SMALL,
                                   usable_w // 2 if content.subtitle else usable_w)
@@ -272,22 +283,20 @@ class BoardRenderer:
         pad = 12
 
         row_h = self.get_row_height(surface.get_height(), content, w)
-        sparse_offset = ((h - len(content.rows) * row_h) // 3
-                         if len(content.rows) <= 3 and h >= 400 else 0)
-
         visible_h = (h // row_h) * row_h if len(content.rows) * row_h > h else h
         clip_rect = pygame.Rect(x, y, w, visible_h)
         old_clip = surface.get_clip()
         surface.set_clip(clip_rect)
 
         for i, row in enumerate(content.rows):
-            ry = y + sparse_offset + i * row_h - scroll_offset
+            ry = y + i * row_h - scroll_offset
             if ry + row_h < y or ry > y + h:
                 continue
-            if row.highlight:
-                hl_surf = pygame.Surface((w, row_h), pygame.SRCALPHA)
-                hl_surf.fill(HIGHLIGHT_BG)
-                surface.blit(hl_surf, (x, ry))
+            if row.highlight or row.section:
+                surface.fill(self._focus if row.highlight else self._band,
+                             (x, ry, w, row_h))
+            elif i and not content.rows[i - 1].section:
+                pygame.draw.line(surface, self._band, (x + pad, ry), (x + w - pad, ry))
 
             char_h = measure_text(row.left + row.right, FontSize.SMALL)[1]
             text_y = ry + (row_h - char_h) // 2
@@ -303,12 +312,12 @@ class BoardRenderer:
             if left:
                 render_text(surface, left, x + pad + indent, text_y,
                             FontSize.SMALL,
-                            _resolve_color(row.left_color, c))
+                            _resolve_color("white" if row.section else row.left_color, c))
             if right:
                 render_text_right_aligned(surface, right,
                                           x + w - pad, text_y,
                                           FontSize.SMALL,
-                                          _resolve_color(row.right_color, c))
+                                          _resolve_color("white" if row.section else row.right_color, c))
 
         surface.set_clip(old_clip)
 
@@ -520,8 +529,7 @@ class BoardRenderer:
         return pages or [""]
 
     def _draw_separator(self, surface, y, w):
-        sep_color = (48, 34, 12)
-        pygame.draw.line(surface, sep_color, (0, y), (w, y), 1)
+        pygame.draw.line(surface, self._line, (0, y), (w, y), 1)
 
     def _region_heights(self, w, h, content):
         header_text = (self._resolve_header_text(content.header_left, content.header_left_clock_format)
@@ -535,7 +543,7 @@ class BoardRenderer:
             title_h += measure_text((content.subtitle or "") + (content.page_label or ""),
                                     FontSize.SMALL)[1] + 8
         if title_h:
-            title_h = max(title_h, min(int(h * 0.14), title_h + 16))
+            title_h = max(title_h, min(int(h * 0.17), title_h + 42))
         footer_h = self._info_footer_height(content)
         if self._resolve_template(content) == "train" and content.carriage_hint:
             footer_h += 44

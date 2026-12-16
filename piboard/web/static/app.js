@@ -14,13 +14,14 @@ let wsConnected = false;
 let autoWeatherLocationTried = false;
 
 const openSources = new Set();
+const openPages = new Set();
 const dirtyForms = new Set();
 
 const PAGE_CARDS = [
   { id: 'overview', title: '概览', source: 'mock', preset: 'overview',
-    desc: '天气、日程与铁路摘要，各来源单独标记数据状态。' },
+    desc: '概览和低功耗轮播共用刷新间隔。' },
   { id: 'train', title: '列车', source: 'train',
-    desc: '支持 Huxley2 / TransportAPI；演示数据标记为 DEMO。' },
+    desc: '输入三位车站代码。可选用 Huxley2 或 TransportAPI，演示车次标为 DEMO。' },
   { id: 'weather', title: '天气', source: 'weather',
     desc: '默认使用 Open-Meteo，填写 API Key 后使用 OpenWeatherMap。' },
   { id: 'calendar', title: '日程', source: 'calendar',
@@ -267,6 +268,7 @@ async function loadSources(render = true) {
   }
   sources = await apiRequest('/api/sources');
   if (render) {
+    renderDisplaySummary();
     renderCyclePanel();
     renderPageCards();
     renderSourceList();
@@ -362,6 +364,7 @@ function renderAll() {
   renderDisplaySummary();
   renderCyclePanel();
   renderPageCards();
+  updatePageSelection();
   renderSourceList();
   renderSettings();
   renderSlots();
@@ -379,37 +382,39 @@ function applyStateToUI() {
 }
 
 function updatePageSelection() {
+  if (!document.getElementById('page-cards')) return;
   PAGE_CARDS.forEach(card => {
     const el = document.querySelector(`.page-card[data-card="${card.id}"]`);
     if (!el) return;
     const current = isCurrentPage(card);
     el.classList.toggle('is-current', current);
-    const title = el.querySelector('.card-title');
-    title?.querySelector('.current-label')?.remove();
-    if (current) title?.insertAdjacentHTML('beforeend', '<span class="current-label">当前显示</span>');
+    el.querySelector('.current-label').hidden = !current;
+    el.querySelector('[data-action="set-current-page"]').hidden = current;
+    el.querySelector('.row-detail').textContent = pageDetail(card);
   });
 }
 
 function renderDisplaySummary() {
   const el = document.getElementById('display-summary');
   if (!el) return;
-  const mockCfg = sources.mock?.config || {};
-  const appSettings = getAppSettings();
+  const config = sources.mock?.config || {};
+  const app = getAppSettings();
   const device = getDeviceSettings();
-  const slotText = getSlots().map(slotLabel).join(' / ') || '-';
-  const power = appSettings.animations_enabled === false ? '低功耗静态' : '动画开启';
-
-  el.innerHTML = [
-    metricHTML('当前显示', getActiveApp() === 'uk_station' && getLayout() === 'single'
-      ? (getSlots()[0] === 'mock' ? optionLabel(mockCfg.preset || 'overview') : slotText) : appLabel(getActiveApp())),
-    metricHTML('显示布局', `${layoutLabel(getLayout())} · ${slotText}`),
-    metricHTML('看板语言', appSettings.language === 'en' ? '经典英文' : '中英融合'),
-    metricHTML('设备', `${device.orientation === 'portrait' ? '竖屏' : '横屏'} · ${power}`),
-  ].join('');
-}
-
-function metricHTML(label, value) {
-  return `<div class="metric"><div class="metric-label">${esc(label)}</div><div class="metric-value">${esc(value)}</div></div>`;
+  const station = getActiveApp() === 'uk_station';
+  const single = getLayout() === 'single';
+  const slots = getSlots().map(sid => sid === 'mock' ? optionLabel(config.preset || 'overview') : slotLabel(sid));
+  const cycling = station && single && getSlots()[0] === 'mock' && config.preset === 'cycle';
+  const name = !station ? appLabel(getActiveApp()) : single ? slots[0] : layoutLabel(getLayout());
+  const details = [device.orientation === 'portrait' ? '竖屏' : '横屏'];
+  if (station) {
+    details.unshift(app.language === 'en' ? '经典英文' : '中英融合');
+    if (!single) details.unshift(slots.join(' / '));
+    else if (cycling) details.unshift(`每 ${config.refresh_interval_sec ?? 60} 秒切换`);
+    else details.unshift('单页');
+    if (!cycling || app.animations_enabled) details.push(app.animations_enabled ? '动画开启' : '低功耗');
+  }
+  el.innerHTML = `<strong class="display-name">${esc(name || '等待设置')}</strong>
+    <div class="display-info">${details.map(d => `<span>${esc(d)}</span>`).join('')}</div>`;
 }
 
 function renderCyclePanel() {
@@ -445,26 +450,58 @@ function renderPageCards() {
   el.innerHTML = PAGE_CARDS.map(card => renderPageCard(card)).join('');
 }
 
+const pageSymbols = {
+  overview: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
+  train: '<rect x="5" y="2" width="14" height="16" rx="4"/><path d="M5 6h14M5 12h14M9 15h.1m5.9 0h.1M9 18l-3 4m9-4 3 4M12 6v6"/>',
+  weather: '<path d="M6 13a5 5 0 1 1 8-6M9 1v1M1 9h1M3 3l1 1m11-1-1 1M9 21a4 4 0 1 1 1-7.9 5.5 5.5 0 0 1 10.5 1.3A3.4 3.4 0 0 1 19 21Z"/>',
+  calendar: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18M8 14h2m4 0h2M8 17h2"/>',
+  custom: '<path d="M4 8V4h16v4M12 4v16m-4 0h8"/>',
+};
+
+function pageDetail(card) {
+  const cfg = sources[card.source]?.config || {};
+  switch (card.id) {
+    case 'overview': return getAppSettings().overview_rail === false ? '天气、日程' : '天气、日程与列车';
+    case 'train': return [cfg.station_crs, cfg.destination_crs].filter(Boolean).join(' → ') || '未设置车站';
+    case 'weather': return cfg.location_mode === 'auto' ? '自动定位' : cfg.city || '未设置城市';
+    case 'calendar': return `未来 ${cfg.lookahead_days ?? 3} 天`;
+    case 'custom': return cfg.title || '未命名';
+  }
+}
+
 function renderPageCard(card) {
   const info = sources[card.source] || {};
-  const cfg = info.config || {};
-  const schema = info.schema || {};
   const current = isCurrentPage(card);
-  const form = renderPageForm(card, schema, cfg);
+  const open = openPages.has(card.id);
+  const id = card.id;
   return `
-    <article class="page-card${current ? ' is-current' : ''}" data-card="${card.id}">
-      <div class="card-head">
-        <div>
-          <h3 class="card-title">${esc(card.title)}${current ? '<span class="current-label">当前显示</span>' : ''}</h3>
-          <div class="card-subtitle">${esc(card.desc)}</div>
-        </div>
-        <div class="btn-row">
-          <button class="btn btn-outline btn-sm" data-action="set-current-page" data-page-card="${card.id}">设为当前页面</button>
-          <button class="btn btn-primary btn-sm" data-action="save-page" data-page-card="${card.id}">保存并刷新</button>
-        </div>
+    <article class="page-card${current ? ' is-current' : ''}" data-card="${id}">
+      <div class="page-row">
+        <svg class="page-symbol" viewBox="0 0 24 24" aria-hidden="true">${pageSymbols[id]}</svg>
+        <h3 class="card-title">${esc(card.title)}</h3>
+        <span class="row-detail">${esc(pageDetail(card))}</span>
+        <span class="draft" hidden>未保存</span>
+        <span class="current-label" ${current ? '' : 'hidden'}>当前显示</span>
+        <button class="btn btn-sm switch-page" data-action="set-current-page" data-page-card="${id}"
+          aria-label="切换到${card.title}" ${current ? 'hidden' : ''}>切换<span>显示</span></button>
+        <button class="btn btn-sm btn-ghost edit-page" data-action="toggle-page" data-page-card="${id}"
+          aria-label="编辑${card.title}" aria-expanded="${open}" aria-controls="editor-${id}">
+          编辑<img class="ui-icon chevron" src="/static/icons/chevron-right.svg" alt="">
+        </button>
       </div>
-      <div class="card-body">${form}</div>
+      <div class="editor" id="editor-${id}" ${open ? '' : 'hidden'}>
+        <p class="page-desc">${esc(card.desc)}</p>
+        <div class="editor-fields">${renderPageForm(card, info.schema || {}, info.config || {})}</div>
+        <button class="btn btn-primary" data-action="save-page" data-page-card="${id}">保存并刷新</button>
+      </div>
     </article>`;
+}
+
+function updateDrafts() {
+  for (const card of PAGE_CARDS) {
+    const label = document.querySelector(`[data-card="${card.id}"] .draft`);
+    if (label) label.hidden = !dirtyForms.has(formKey('page', card.source));
+  }
 }
 
 function renderPageForm(card, schema, cfg) {
@@ -652,6 +689,7 @@ function renderStatus() {
     statusHTML('功耗模式', power, appSettings.animations_enabled === false ? 'status-good' : 'status-warn'),
     statusHTML('方向', device.orientation === 'portrait' ? '竖屏' : '横屏', ''),
     statusHTML('亮度', `${Math.round((device.brightness ?? 1) * 100)}%`, ''),
+    statusHTML('看板语言', appSettings.language === 'en' ? '经典英文' : '中英融合', ''),
     statusHTML('温度', temp, deviceStatus.temp_c && deviceStatus.temp_c > 70 ? 'status-warn' : ''),
     statusHTML('降频状态', throttled === '0x0' ? '正常 · 0x0' : throttled, throttled === '0x0' ? 'status-good' : (throttled === '本地不可用' ? '' : 'status-warn')),
     statusHTML('状态更新时间', updated, ''),
@@ -792,25 +830,28 @@ function isCurrentPage(card) {
   return getLayout() === 'single' && slots[0] === card.source;
 }
 
-async function savePage(cardId, silent = false) {
+async function savePage(cardId) {
   const card = PAGE_CARDS.find(item => item.id === cardId);
   if (!card) return;
   const config = collectSourceConfig(card.source, 'page');
-  if (card.id === 'overview') config.preset = 'overview';
-  await saveSource(card.source, config, formKey('page', card.source), silent ? '' : `${card.title}已保存并刷新`);
+  await saveSource(card.source, config, formKey('page', card.source), `${card.title}已保存并刷新`);
 }
 
 async function setCurrentPage(cardId) {
   const card = PAGE_CARDS.find(item => item.id === cardId);
   if (!card) return;
-  await savePage(cardId, true);
+  // Switch using the saved configuration. Never submit an editor draft here.
+  if (card.preset && sources.mock?.config?.preset !== card.preset) {
+    await saveSource('mock', {preset: card.preset}, null, '');
+  }
   await ensureStationApp();
   await apiRequest('/api/app/uk_station/layout', {
     method: 'POST',
     body: {layout: 'single', slots: [card.id === 'overview' ? 'mock' : card.source]},
   });
   updateLocalLayout('single', [card.id === 'overview' ? 'mock' : card.source]);
-  renderAll();
+  applyStateToUI();
+  document.querySelector(`[data-card="${card.id}"] .edit-page`)?.focus({preventScroll: true});
   showNotif(`已切换到${card.title}`, 'success');
 }
 
@@ -843,9 +884,23 @@ async function saveSource(sid, config, dirtyKey, successText) {
   }
   sources[sid] = sources[sid] || {};
   sources[sid].config = {...(sources[sid].config || {}), ...config};
-  if (dirtyKey) dirtyForms.delete(dirtyKey);
+  if (dirtyKey) {
+    // A slow refresh can finish after the user has resumed typing.
+    const scope = dirtyKey.split(':')[0];
+    const current = collectSourceConfig(sid, scope);
+    const unchanged = Object.keys(current).every(key =>
+      JSON.stringify(current[key]) === JSON.stringify(config[key]));
+    if (unchanged) dirtyForms.delete(dirtyKey);
+    else if (successText) successText = '已保存上一版，后续修改尚未保存。';
+  }
+  // The same source is editable from several views. Sync only clean peers.
+  if (dirtyKey !== formKey('source', sid)) renderSourceList();
+  if (dirtyKey !== formKey('page', sid)) renderPageCards();
+  if (sid === 'mock' && dirtyKey !== formKey('cycle', sid)) renderCyclePanel();
   renderDisplaySummary();
   renderStatus();
+  updatePageSelection();
+  updateDrafts();
   if (successText) showNotif(successText, 'success');
 }
 
@@ -865,6 +920,7 @@ async function useCurrentLocation(scope, sid) {
   const pos = await getBrowserPosition();
   setWeatherLocationFields(scope, sid, pos.coords.latitude, pos.coords.longitude);
   dirtyForms.add(formKey(scope, sid));
+  updateDrafts();
   showNotif('已填入当前位置，请保存并刷新。', 'success');
 }
 
@@ -900,7 +956,9 @@ async function switchApp(appId) {
   state.current_app = data.current_app || appId;
   updateAppSwitcher();
   renderStatus();
-  showNotif('App 已切换', 'success');
+  renderDisplaySummary();
+  updatePageSelection();
+  showNotif(`已切换到${appLabel(getActiveApp())}`, 'success');
 }
 
 async function applyLayout() {
@@ -952,6 +1010,7 @@ async function pushSettings() {
     state.apps.uk_station.app_settings = {...(state.apps.uk_station.app_settings || {}), ...appSettings};
     state.device_settings = {...(state.device_settings || {}), ...deviceSettings};
     renderDisplaySummary();
+    updatePageSelection();
     renderStatus();
     showNotif(orientationChanged ? '显示设置已保存，方向重启后生效' : '显示设置已保存', 'success');
   } catch (err) {
@@ -986,6 +1045,19 @@ document.addEventListener('click', evt => {
   if (!button) return;
   const action = button.dataset.action;
 
+  if (action === 'toggle-page' || action === 'toggle-cycle') {
+    const panel = document.getElementById(button.getAttribute('aria-controls'));
+    panel.hidden = !panel.hidden;
+    button.setAttribute('aria-expanded', String(!panel.hidden));
+    if (action === 'toggle-page') {
+      const id = button.dataset.pageCard;
+      if (panel.hidden) openPages.delete(id);
+      else openPages.add(id);
+    }
+    if (!panel.hidden) button.scrollIntoView({block: 'nearest'});
+    return;
+  }
+
   if (action === 'toggle-source') {
     const sid = button.dataset.source;
     if (openSources.has(sid)) openSources.delete(sid);
@@ -997,6 +1069,7 @@ document.addEventListener('click', evt => {
 
   if (action === 'add-row') {
     addRow(button.dataset.scope, button.dataset.source);
+    updateDrafts();
     return;
   }
 
@@ -1005,6 +1078,8 @@ document.addEventListener('click', evt => {
     const editor = button.closest('.rows-editor');
     if (editor) dirtyForms.add(formKey(editor.dataset.scope, editor.dataset.source));
     item?.remove();
+    if (editor && !editor.children.length) editor.innerHTML = '<p class="rows-empty">暂无内容行</p>';
+    updateDrafts();
     return;
   }
 
@@ -1035,7 +1110,8 @@ document.addEventListener('input', evt => {
     const editor = evt.target.closest('.rows-editor');
     dirtyForms.add(formKey(editor.dataset.scope, editor.dataset.source));
   }
-  if (['brightness'].includes(evt.target.id)) scheduleSettings();
+  if (evt.target.closest('.page-card')) updateDrafts();
+  if (evt.target.id === 'brightness') scheduleSettings();
   if (evt.target.id === 'brightness') updateBrightnessValue();
 });
 

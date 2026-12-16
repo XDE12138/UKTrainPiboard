@@ -14,6 +14,10 @@ Display weather, personal calendars, UK rail updates and custom text on a retro 
 
 ## 中文
 
+### 控制台与点阵屏改版
+
+开发版控制台将五个页面集中在一个列表里。点「切换」使用已保存的设置，点「编辑」展开表单，完成后点「保存并刷新」。[查看新版界面、前后对比与验收记录](docs/impeccable-review.md)。
+
 ### 中英融合预览
 
 当前开发版默认使用中英融合，可在控制台「显示设置 → 基础显示」切换经典英文或隐藏概览中的铁路信息。[查看合成样例、状态规则和验证方法](docs/hybrid-display.md)。
