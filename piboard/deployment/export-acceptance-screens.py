@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
-"""Render v0.1.1 acceptance screenshots offscreen on the Pi.
+"""Render hybrid acceptance screenshots offscreen on the Pi.
 
 This is a release-evidence helper, not a runtime feature. It renders the five
-existing v0.1.1 pages with safe example configs and writes PNG files.
+current board pages with safe example configs and writes PNG files.
 """
 from __future__ import annotations
 
 import argparse
 import os
 import sys
+import time
 from pathlib import Path
 
 
@@ -20,6 +21,7 @@ os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
 
 import pygame  # noqa: E402
 
+from board.presentation import present
 from board.board_renderer import BoardRenderer  # noqa: E402
 from config import COLORS, PORTRAIT_HEIGHT, PORTRAIT_WIDTH  # noqa: E402
 from providers.calendar_bridge import CalendarSourceBridge  # noqa: E402
@@ -100,23 +102,16 @@ def main() -> int:
     custom = CustomProvider(config=dict(SAFE_CONFIGS["custom"]))
     mock = MockProvider(config=dict(SAFE_CONFIGS["mock"]))
 
-    train_content = _provider_content(train)
-    weather_content = _provider_content(weather)
-    calendar_content = _provider_content(calendar)
-    custom_content = _provider_content(custom)
-
+    providers = {"train": train, "weather": weather, "calendar": calendar,
+                 "custom": custom, "mock": mock}
     mock.set_linked_train_provider(train)
     mock.set_linked_weather_provider(weather)
     mock.set_linked_calendar_provider(calendar)
-    overview_content = _provider_content(mock)
-
-    pages = {
-        "overview": overview_content,
-        "train": train_content,
-        "weather": weather_content,
-        "calendar": calendar_content,
-        "custom": custom_content,
-    }
+    for provider in providers.values():
+        _provider_content(provider)
+    now = time.time()
+    pages = {("overview" if key == "mock" else key): present(key, providers, "hybrid", now)
+             for key in providers}
 
     renderer = BoardRenderer(COLORS)
     for name, content in pages.items():

@@ -41,7 +41,8 @@ class CalendarSchedule:
     today: datetime.date                      # 取数据时的"今天"
     events: List[CalendarEvent]               # 当前 lookahead 窗口内的所有事件（未排序）
     fetched_at: float                         # Unix timestamp
-    source_label: str = "Google Calendar (mock)"  # footer 用标签：mock 或 live 路径各自设置
+    source_label: str = "Google Calendar (mock)"
+    demo: bool = False
 
 
 class CalendarSource(BaseSource):
@@ -269,5 +270,5 @@ class CalendarSource(BaseSource):
             today=today,
             events=events,
             fetched_at=time.time(),
-            source_label="Google Calendar (mock)",
+            source_label="Google Calendar (mock)", demo=True,
         )

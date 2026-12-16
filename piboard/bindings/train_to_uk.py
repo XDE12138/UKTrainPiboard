@@ -30,8 +30,13 @@ class TrainToUKBinding(BaseBinding):
 
     def transform(self, raw: TrainBoardData) -> BoardContent:
         if raw.mode == "departures":
-            return self._transform_departures(raw)
-        return self._transform_calling_at(raw)
+            content = self._transform_departures(raw)
+        else:
+            content = self._transform_calling_at(raw)
+        content.payload = raw
+        content.demo = raw.mode == "calling_at"
+        content.source_error = bool(raw.error)
+        return content
 
     def _transform_calling_at(self, raw: TrainBoardData) -> BoardContent:
         """

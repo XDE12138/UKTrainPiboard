@@ -42,7 +42,7 @@ def assemble_apps(registry: Registry, providers: dict, app_state) -> dict:
     # --- system_status ---
     setup_system_status(registry)
     SystemStatusApp = registry.get_app("system_status")
-    instances["system_status"] = SystemStatusApp()
+    instances["system_status"] = SystemStatusApp(providers)
 
     # Catalog alignment check — every KNOWN_APP_ID must have been assembled above.
     # If a new app is added to catalog.py but wiring is missing here, this raises

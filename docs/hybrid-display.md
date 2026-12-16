@@ -1,0 +1,31 @@
+# PiBoard 中英融合看板
+
+![离线合成样例](../piboard/review_artifacts/hybrid/preview.png)
+
+在控制台的「显示设置 → 基础显示 → 看板语言」切换中英融合和经典英文。已有配置缺少语言字段时默认中英融合。页面标题和英国站名保留英文，日程标题按原文显示。经典英文沿用原有详情页和字体，综合概览与中英融合使用相同的精简布局。
+
+「概览中的铁路信息」默认打开。关闭后概览只汇总天气和日历，铁路仍独立刷新，在列车页、系统状态和控制台中可查。设置对应 `apps.uk_station.app_settings` 的 `language`（`hybrid` 或 `en`）和 `overview_rail`（布尔值）。
+
+## 数据边界
+
+- 概览只选取有效实时数据。演示内容在详情页标记 DEMO，不会成为概览中的下一项日程。概览中“实时来源已更新”只描述数据刷新情况，列车仍可能晚点或取消。
+- 天气刷新失败时允许查看带警告的缓存，日历和列车过期时隐藏旧安排。日程倒计时按分钟刷新，今天的全天事件优先级低于定时事件。无结束时间的事件到达开始时间后移出列表。
+- 控制台连接、数据源更新和列车运行相互独立。`/api/device-status` 中的 `sources` 仅返回来源状态和上次成功时间。系统页复用同一判断。控制台每十秒读取一次，来源详情可手动刷新。
+- `tests/hybrid_preview.py` 使用固定时间和合成数据，图里的服务状态、气温与日程仅用于排版检查。没有读取私有配置或连接上游。真机观看距离和浏览器交互需另行验收。
+
+## 部署到树莓派
+
+在仓库根目录运行 `bash piboard/deployment/deploy-hybrid.command --check` 可离线校验。部署时将 `PIBOARD_PI_HOST` 设为 `user@host`，或在根目录的本机文件 `.env.piboard-host` 里单独写入一行 `user@host`。默认使用 SSH 的常规配置，也可用 `PIBOARD_SSH_IDENTITY` 指定密钥路径。然后运行 `bash piboard/deployment/deploy-hybrid.command`。脚本要求设备上已有 PiBoard 服务及配置，会在切换前保留旧版。
+
+## 本地复核
+
+在仓库根目录，使用装有项目依赖的 Python 运行。
+
+```sh
+python3 tests/hybrid_preview.py
+python3 -m unittest discover -s tests -p 'test_*.py'
+python3 tests/smoke_v0_1_1.py
+python3 tests/smoke_visual.py
+node --check piboard/web/static/app.js
+node tests/hybrid_console.cjs
+```

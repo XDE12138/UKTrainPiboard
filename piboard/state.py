@@ -33,7 +33,7 @@ from apps.catalog import APP_CATALOG, KNOWN_APP_IDS, DEFAULT_APP_ID
 log = logging.getLogger(__name__)
 
 # app_settings 中包含的键（触发 layout 重建）；其余 settings 键归 device_settings
-_APP_SETTINGS_KEYS = frozenset({"color_theme", "animations_enabled"})
+_APP_SETTINGS_KEYS = frozenset({"color_theme", "animations_enabled", "language", "overview_rail"})
 # device_settings 中包含的键
 _DEVICE_SETTINGS_KEYS = frozenset({"brightness", "orientation"})
 _DEFAULT_WEATHER_CONFIG = {

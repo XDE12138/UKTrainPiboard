@@ -42,7 +42,7 @@ _ws_lock = threading.Lock()
 _KNOWN_APPS = KNOWN_APP_IDS
 
 # compat: /api/settings 入站时，按键名分流到 app_settings 或 device_settings
-_APP_SETTINGS_KEYS  = frozenset({"color_theme", "animations_enabled"})
+_APP_SETTINGS_KEYS  = frozenset({"color_theme", "animations_enabled", "language", "overview_rail"})
 _DEVICE_SETTINGS_KEYS = frozenset({"brightness", "orientation"})
 
 
@@ -107,7 +107,10 @@ def create_app(providers: Dict[str, BaseProvider],
 
     @app.route("/api/device-status")
     def api_device_status():
-        return jsonify(_build_device_status())
+        from board.presentation import source_health
+        result = _build_device_status()
+        result["sources"] = source_health(providers, time.time())
+        return jsonify(result)
 
     @app.route("/api/version")
     def api_version():

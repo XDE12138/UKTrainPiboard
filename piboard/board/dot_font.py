@@ -310,6 +310,9 @@ def _get_fallback_font_entry(px: int) -> Tuple[pygame.font.Font, str]:
     if cache_key in _font_cache:
         return _font_cache[cache_key]
 
+    # pygame.quit() invalidates SDL_ttf handles even if Python still holds them.
+    if not _font_cache:
+        pygame.register_quit(_font_cache.clear)
     for path in candidates:
         if not path or not os.path.exists(path):
             continue

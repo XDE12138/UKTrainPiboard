@@ -98,7 +98,12 @@ class WeatherProvider(BaseProvider):
                 if len(days_seen) >= 3:
                     break
 
+        from sources.weather import WeatherObservation
+        observation = WeatherObservation(
+            temp, feels_like, desc, humidity, wind_dir, f"{wind_speed}{speed_unit}",
+            visibility, "N/A", [], city, unit_sym, time.time())
         return BoardContent(
+            payload=observation,
             header_left="WEATHER",
             header_right="",
             header_right_clock_format="%H:%M",

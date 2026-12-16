@@ -32,7 +32,8 @@ APP_CATALOG: list[AppSpec] = [
         icon="🚂",
         default_layout="single",
         default_slots=("mock",),
-        default_app_settings=(("color_theme", "amber"), ("animations_enabled", True)),
+        default_app_settings=(("color_theme", "amber"), ("animations_enabled", True),
+                              ("language", "hybrid"), ("overview_rail", True)),
     ),
     AppSpec(
         app_id="system_status",

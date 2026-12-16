@@ -55,5 +55,10 @@ class BoardContent:
                                        # AUTO: 优先 XLARGE，超宽自动降级 LARGE
 
     # 元信息（不渲染，供调度器使用）
+    # Normalized payload for presentation only. Never include it in console responses.
+    header_color: str = "amber"
+    payload: object = field(default=None, repr=False, compare=False)
+    source_error: bool = False
+    demo: bool = False
     provider_id: str = ""              # 哪个 Provider 生成的
     expires_at: Optional[float] = None # Unix 时间戳，过期后调度器主动刷新

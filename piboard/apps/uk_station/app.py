@@ -14,6 +14,7 @@ import logging
 import time
 from typing import Dict, List, Optional
 from apps.base import BaseApp
+from board.presentation import DisplayProvider
 from layouts.base import BaseLayout
 from providers.base import BaseProvider
 from config import COLOR_THEMES, COLORS
@@ -136,7 +137,7 @@ class UKStationApp(BaseApp):
         移植自 Renderer._switch_layout()，行为完全等价：
         重建 layout 实例以应用新颜色 / 动画设置，并注入当前 providers。
 
-        app_settings 仅含 app 级键（color_theme, animations_enabled），
+        app_settings 包含主题、动画、语言与概览铁路开关，
         不包含 device_settings（brightness, orientation）。
         """
         colors = COLOR_THEMES.get(app_settings.get("color_theme", "amber"), COLORS)
@@ -151,8 +152,12 @@ class UKStationApp(BaseApp):
             return
 
         new_layout = LayoutClass(colors=colors, animations_enabled=anim_enabled)
-        providers = [self._providers[s] for s in slots
-                     if s in self._providers]
+        self._display = [
+            DisplayProvider(s, self._providers, app_settings.get("language", "hybrid"),
+                            app_settings.get("overview_rail", True))
+            for s in slots if s in self._providers
+        ]
+        providers = self._display
         new_layout.on_providers_changed(providers)
 
         self._current_layout = new_layout
@@ -160,12 +165,13 @@ class UKStationApp(BaseApp):
         self._next_clock_render_ms = None
         log.info(f"UKStationApp: layout='{layout_id}', slots={slots}")
 
-    def _active_providers(self) -> List[BaseProvider]:
-        return [self._providers[s] for s in self._current_slots
-                if s in self._providers]
+    def _active_providers(self) -> List[DisplayProvider]:
+        return getattr(self, "_display", [])
 
-    def _has_render_clock(self, providers: List[BaseProvider]) -> bool:
+    def _has_render_clock(self, providers: List[DisplayProvider]) -> bool:
         for provider in providers:
+            if provider.provider_id in ("mock", "calendar", "weather", "train"):
+                return True
             content = provider.get_content()
             if (getattr(content, "header_left_clock_format", None)
                     or getattr(content, "header_right_clock_format", None)
@@ -173,7 +179,7 @@ class UKStationApp(BaseApp):
                 return True
         return False
 
-    def _schedule_next_clock_render(self, providers: List[BaseProvider],
+    def _schedule_next_clock_render(self, providers: List[DisplayProvider],
                                     now_ms: Optional[int] = None):
         if not self._has_render_clock(providers):
             self._next_clock_render_ms = None

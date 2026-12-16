@@ -14,6 +14,10 @@ Display weather, personal calendars, UK rail updates and custom text on a retro 
 
 ## 中文
 
+### 中英融合预览
+
+当前开发版默认使用中英融合，可在控制台「显示设置 → 基础显示」切换经典英文或隐藏概览中的铁路信息。[查看合成样例、状态规则和验证方法](docs/hybrid-display.md)。
+
 ### 项目与版本
 
 项目面向 Raspberry Pi Zero 2W，使用 Python、pygame 和 SDL2 `kmsdrm` 直接驱动屏幕，无需桌面环境或浏览器；也支持在电脑上窗口预览。真实数据需要配置对应来源，演示数据会明确标注。
