@@ -3,6 +3,7 @@
 set -euo pipefail
 umask 077
 cd "$(dirname "$0")/../.."
+repo=$(pwd -P)
 target="${PIBOARD_PI_HOST:-}"
 if [[ -z "$target" && -f .env.piboard-host ]]; then
   target=$(<.env.piboard-host)
@@ -28,7 +29,10 @@ test ! -e data/state.json
 grep -q 'id="language"' web/templates/index.html
 while IFS= read -r file; do shasum -a 256 "$file"; done < "$tmp/files" > SHA256SUMS
 build=$(shasum -a 256 SHA256SUMS | cut -c1-12)
+bash "$repo/piboard/deployment/build-info.sh" "$repo" "hybrid-$build" > BUILD_INFO
+marker_sha=$(shasum -a 256 BUILD_INFO | cut -d' ' -f1)
 echo "PiBoard 中英融合版  $build"
+cat BUILD_INFO
 if [[ "${1:-}" == --check ]]; then
   shasum -a 256 -c SHA256SUMS >/dev/null
   echo "本地文件校验通过，未连接设备。"
@@ -47,7 +51,7 @@ stage=$(ssh "${opts[@]}" "$target" 'set -eu
   mktemp -d "$HOME/CC-UK-TR/.hybrid.XXXXXXXX"')
 [[ "$stage" =~ ^/home/[a-zA-Z0-9_-]+/CC-UK-TR/\.hybrid\.[a-zA-Z0-9]+$ ]] || exit 1
 tar -cf - . | ssh "${opts[@]}" "$target" "tar -xf - -C '$stage'"
-ssh "${opts[@]}" "$target" "bash -s -- '$stage' '$build'" <<'REMOTE'
+ssh "${opts[@]}" "$target" "bash -s -- '$stage' '$build' '$marker_sha'" <<'REMOTE'
 set -euo pipefail
 umask 077
 stage=$1
@@ -55,6 +59,7 @@ build=$2
 root="$HOME/CC-UK-TR/piboard"
 backup="$stage/previous"
 cd "$stage"
+test "$(sha256sum BUILD_INFO | cut -d' ' -f1)" = "$3"
 test "$(sha256sum SHA256SUMS | cut -c1-12)" = "$build"
 sha256sum -c SHA256SUMS >/dev/null
 python3 -m compileall -q .
@@ -83,13 +88,7 @@ while read -r digest file; do
 done < SHA256SUMS
 (cd "$stage/next" && sha256sum -c "$stage/SHA256SUMS" >/dev/null)
 cmp "$root/data/state.json" "$stage/next/data/state.json"
-cat > "$stage/next/BUILD_INFO" <<INFO
-version=v0.1.2+hybrid.$build
-commit=52c675a+local
-tag=
-deployed_at_utc=$(date -u +%FT%TZ)
-source=hybrid-$build
-INFO
+cp BUILD_INFO "$stage/next/BUILD_INFO"
 mv "$root" "$backup"
 mv "$stage/next" "$root"
 sudo -n systemctl start piboard.service
@@ -99,9 +98,11 @@ from pathlib import Path
 def get(route):
     with urllib.request.urlopen("http://127.0.0.1:8080/api/" + route, timeout=4) as r:
         return json.load(r)
+expected = dict(line.split("=", 1) for line in Path("BUILD_INFO").read_text().splitlines())
+assert expected["source"] == "hybrid-" + sys.argv[1]
 for _ in range(30):
     try:
-        if get("version")["source"] == "hybrid-" + sys.argv[1]:
+        if get("version") == expected:
             break
     except (OSError, ValueError, KeyError):
         pass
