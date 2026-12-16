@@ -49,7 +49,7 @@ This detailed technical guide is in Chinese. For a bilingual introduction, setup
 ## 当前版本与验收状态
 
 - 当前正式版本为 [v0.1.4](https://github.com/XDE12138/UKTrainPiboard/releases/tag/v0.1.4)。[v0.1.3](../docs/hybrid-display.md) 引入中英融合显示，v0.1.4 更新了[控制台和点阵屏](../docs/impeccable-review.md)。
-- 下载这两版请使用带 `-runtime.zip` 的附件。GitHub 自动生成的标签源码仍带旧版号。部署脚本使用最新 `main`。
+- 两版的 GitHub 源码包和运行包均包含与标签一致的 `VERSION`。直接运行可下载 `-runtime.zip`，升级现有设备请使用最新 `main` 的部署脚本。
 - Web 控制台端口固定为 `8080`，验收检查以 `/api/state` 和 `/api/device-status` 为主。
 - 当前 MVP 是低功耗展示版：`single/mock + cycle`，默认轮换 `overview/train/weather/calendar`，动画关闭。
 - 运行版本可通过 `/api/version` 和 `/api/device-status.version` 回读；Pi 同步脚本会生成 `BUILD_INFO`。

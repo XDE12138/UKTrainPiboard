@@ -21,7 +21,7 @@
 
 在最新的 `main` 检出目录中执行部署脚本。两个入口都从根目录的 `VERSION` 读取版本号。有未提交修改时，提交号后会带 `+local`。仅当工作区干净且当前提交正好对应同名标签时才填写 `tag`。无 Git 信息的源码目录会标记 `commit=unknown`。升级后检查 `/api/version` 和 `/api/device-status` 的 `version` 对象是否一致。
 
-如需在电脑上单独运行历史版本，请从 [GitHub Releases](https://github.com/XDE12138/UKTrainPiboard/releases) 下载对应的 `-runtime.zip` 和 `.sha256`，并解压到新目录。运行包从标签读取程序文件，随附依赖清单、字体和许可、示例配置、使用说明及对应版本号。保留原设备上的私有配置。两个原始标签的自动源码归档仍保留 `v0.1.2` 版本文件和当时的部署脚本。
+如需在电脑上单独运行历史版本，请从 [GitHub Releases](https://github.com/XDE12138/UKTrainPiboard/releases) 下载对应的 `-runtime.zip` 和 `.sha256`，并解压到新目录。运行包从标签读取程序文件，随附依赖清单、字体和许可、示例配置、使用说明及对应版本号。保留原设备上的私有配置。GitHub 自动生成的 ZIP 和 tar.gz 源码包在根目录提供与标签一致的 `VERSION`。
 
 从含完整标签的仓库复现运行包可用以下命令。输出默认位于 `.visual-review/releases/`。
 

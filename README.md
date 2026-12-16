@@ -30,7 +30,7 @@ Display weather, personal calendars, UK rail updates and custom text on a retro 
 
 当前正式版为 [**v0.1.4**](https://github.com/XDE12138/UKTrainPiboard/releases/tag/v0.1.4)。如需保留旧控制台的中英融合版，可下载 [v0.1.3 运行包](https://github.com/XDE12138/UKTrainPiboard/releases/download/v0.1.3/PiBoard-v0.1.3-runtime.zip)。
 
-这两版请优先下载带 `-runtime.zip` 的附件，解压到新目录。GitHub 自动生成的源码归档保留了标签当时的 `VERSION` 文件，内容为 `v0.1.2`。运行包的版本号来自标签，程序文件与对应标签一致。下载同名 `.sha256` 文件后，可在下载目录运行 `shasum -a 256 -c PiBoard-v0.1.4-runtime.zip.sha256`。
+GitHub 的源码 ZIP、tar.gz 和运行包均包含与标签一致的 `VERSION`。要直接运行，请将 `-runtime.zip` 解压到新目录。下载同名 `.sha256` 文件后，可在下载目录运行 `shasum -a 256 -c PiBoard-v0.1.4-runtime.zip.sha256`。
 
 ### 能展示什么
 
@@ -132,7 +132,7 @@ PiBoard targets the Raspberry Pi Zero 2W. It renders directly to the screen usin
 
 [**v0.1.4**](https://github.com/XDE12138/UKTrainPiboard/releases/tag/v0.1.4) adds a responsive console, separate switch and edit controls, and clearer LED headings. [v0.1.3](https://github.com/XDE12138/UKTrainPiboard/releases/tag/v0.1.3) introduced the hybrid Chinese and English display with the previous console.
 
-Choose the `-runtime.zip` attachment and extract it into a new directory. The runtime files match the tagged code. The bundled `VERSION` comes from the release tag. GitHub's automatic source archives for these two tags retain the original `v0.1.2` marker. Download the matching checksum and run `shasum -a 256 -c PiBoard-v0.1.4-runtime.zip.sha256` in the download directory.
+The GitHub source ZIP, tar.gz and runtime ZIP each include a `VERSION` file matching the tag. To run the app, extract the `-runtime.zip` attachment into a new directory. Download the matching checksum and run `shasum -a 256 -c PiBoard-v0.1.4-runtime.zip.sha256` in the download directory.
 
 ### What It Displays
 
