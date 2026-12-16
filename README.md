@@ -16,13 +16,13 @@ Display weather, personal calendars, UK rail updates and custom text on a retro 
 
 ### 中英融合预览
 
-当前开发版默认使用中英融合，可在控制台「显示设置 → 基础显示」切换经典英文或隐藏概览中的铁路信息。[查看合成样例、状态规则和验证方法](docs/hybrid-display.md)。
+本版默认使用中英融合，可在控制台「显示设置 → 基础显示」切换经典英文或隐藏概览中的铁路信息。[查看合成样例、状态规则和验证方法](docs/hybrid-display.md)。
 
 ### 项目与版本
 
 项目面向 Raspberry Pi Zero 2W，使用 Python、pygame 和 SDL2 `kmsdrm` 直接驱动屏幕，无需桌面环境或浏览器；也支持在电脑上窗口预览。真实数据需要配置对应来源，演示数据会明确标注。
 
-当前版本：**`v0.1.2`**，显示与运行修复版。完整运行修复已在 Pi 验证，保留用户私有配置；天气和私人日历读取通过，铁路上游当前 HTTP 500，显示 WAIT，不宣称铁路 live 可用。
+当前版本为 **`v0.1.3`**（中英融合版）。
 
 ### 能展示什么
 
@@ -119,7 +119,7 @@ Environment=SDL_AUDIODRIVER=dummy
 
 PiBoard targets the Raspberry Pi Zero 2W. It renders directly to the screen using Python, pygame and SDL2's `kmsdrm` backend, without a desktop environment or browser on the Pi. A windowed preview is also available on a computer. Live data requires the corresponding sources to be configured; demo data is explicitly labelled.
 
-Current version: **`v0.1.2`**, a display and runtime fix release. The integrated runtime fixes have been verified on Pi with private configuration preserved. Weather and private calendar fetching passed; both train upstreams currently return HTTP 500, so Overview shows WAIT. Live train availability is not claimed.
+Current release **`v0.1.3`** · Hybrid Chinese and English display.
 
 ### What It Displays
 
