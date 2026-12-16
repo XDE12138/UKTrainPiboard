@@ -48,8 +48,8 @@ This detailed technical guide is in Chinese. For a bilingual introduction, setup
 
 ## 当前版本与验收状态
 
-- 当前版本为 `v0.1.2`，整合运行审计、视觉优化和人工批准的字体修正，没有新增页面或数据源。
-- 完整运行修复已在 Pi 通过 41 项回归、10 项 smoke、五页切换及私人配置恢复检查，见 [v0.1.2 验收记录](../docs/v0.1.2.md)。铁路上游仍 HTTP 500，不能把“已部署”理解为所有外部服务可用。
+- 当前版本为 `v0.1.4`（控制台与点阵屏 UI 改版）。
+- 上一轮运行修复的测试结果见 [v0.1.2 验收记录](../docs/v0.1.2.md)。
 - Web 控制台端口固定为 `8080`，验收检查以 `/api/state` 和 `/api/device-status` 为主。
 - 当前 MVP 是低功耗展示版：`single/mock + cycle`，默认轮换 `overview/train/weather/calendar`，动画关闭。
 - 运行版本可通过 `/api/version` 和 `/api/device-status.version` 回读；Pi 同步脚本会生成 `BUILD_INFO`。
