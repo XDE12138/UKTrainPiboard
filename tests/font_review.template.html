@@ -152,7 +152,13 @@ $('view-glyph').addEventListener('click',()=>setView('glyph'));$('view-words').a
 $('view-screen').addEventListener('click',()=>setView('screen'));
 Promise.all(Object.entries(images).map(([phase,image])=>new Promise((resolve,reject)=>{image.onload=resolve;image.onerror=reject;image.src=data[phase].image;}))).then(()=>{
   $('provenance').textContent=`${data.date} · pygame 实际栅格快照 · 修改前 ${data.before.sha256.slice(0,12)} · 修改后 ${data.after.sha256.slice(0,12)}`;
-  for(const phase of ['before','after'])$(phase+'-board').src=data.boards[phase];
+  const prefix='data:image/png;base64,';
+  for(const phase of ['before','after']){
+    const board=data.boards[phase];
+    if(typeof board!=='string'||!board.startsWith(prefix))throw new Error('invalid board image');
+    const bytes=Uint8Array.from(atob(board.slice(prefix.length)),c=>c.charCodeAt(0));
+    $(phase+'-board').src=URL.createObjectURL(new Blob([bytes],{type:'image/png'}));
+  }
   renderList();renderGlyph();document.body.dataset.ready='true';
 }).catch(()=>{$('reason').textContent='字形快照载入失败，请重新打开此文件。';});
 </script>

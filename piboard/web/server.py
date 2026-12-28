@@ -51,6 +51,8 @@ _RAIL_HTTP_ERROR = re.compile(r"^HTTP \d{3}$")
 
 # 当前支持的 app ID 集合（从 catalog 派生，勿手工维护）
 _KNOWN_APPS = KNOWN_APP_IDS
+_INVALID_WRITE = '请求参数无效，请检查输入。'
+_SAVE_FAILED = '无法保存配置，请检查存储空间和文件权限。'
 
 # compat: /api/settings 入站时，按键名分流到 app_settings 或 device_settings
 _APP_SETTINGS_KEYS  = frozenset({"color_theme", "animations_enabled", "language", "overview_rail"})
@@ -106,8 +108,8 @@ def create_app(providers: Dict[str, BaseProvider],
         return jsonify({"error": "Invalid JSON request"}), 400
 
     @app.errorhandler(StateWriteError)
-    def source_write_failed(error):
-        return jsonify({'error': str(error), 'saved': False}), 500
+    def source_write_failed(_error):
+        return jsonify({'error': _SAVE_FAILED, 'saved': False}), 500
 
     @app.before_request
     def validate_write():
@@ -122,8 +124,8 @@ def create_app(providers: Dict[str, BaseProvider],
             try:
                 http_write(request.endpoint, request.get_json(force=True),
                            request.view_args or {}, providers)
-            except ValueError as exc:
-                return jsonify({"error": str(exc)}), 400
+            except ValueError:
+                return jsonify({"error": _INVALID_WRITE}), 400
 
     @app.after_request
     def private_responses(response):
@@ -346,8 +348,10 @@ def create_app(providers: Dict[str, BaseProvider],
                 try:
                     data = json.loads(msg)
                     _handle_ws_message(data, providers, fetcher, ws)
-                except (ValueError, StateWriteError) as e:
-                    _send_ws(ws, {"type": "error", "error": str(e)})
+                except ValueError:
+                    _send_ws(ws, {"type": "error", "error": _INVALID_WRITE})
+                except StateWriteError:
+                    _send_ws(ws, {"type": "error", "error": _SAVE_FAILED, "saved": False})
                 except Exception as e:
                     log.warning('WS message failed: %s', type(e).__name__)
         except Exception:

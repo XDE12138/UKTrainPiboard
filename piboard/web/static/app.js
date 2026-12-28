@@ -326,18 +326,17 @@ function handleWSMessage(msg) {
     applyStateToUI();
     return;
   }
-  if (msg.type === 'app_layout_changed') {
-    const appSt = (state.apps || {})[msg.app_id];
-    if (appSt) {
+  if (msg.type === 'app_layout_changed' || msg.type === 'app_settings_changed') {
+    // Match only a registered own entry, without coercing a message into a property key.
+    const entry = Object.entries(state.apps || {}).find(([id]) => id === msg.app_id);
+    if (!entry || !entry[1] || typeof entry[1] !== 'object') return;
+    const appSt = entry[1];
+    if (msg.type === 'app_layout_changed') {
       appSt.layout = msg.layout;
       appSt.slots = msg.slots;
+    } else {
+      appSt.app_settings = {...(appSt.app_settings || {}), ...msg.app_settings};
     }
-    applyStateToUI();
-    return;
-  }
-  if (msg.type === 'app_settings_changed') {
-    const appSt = (state.apps || {})[msg.app_id];
-    if (appSt) appSt.app_settings = {...(appSt.app_settings || {}), ...msg.app_settings};
     applyStateToUI();
     return;
   }

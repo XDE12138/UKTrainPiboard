@@ -39,6 +39,16 @@ class WriteValidationTests(unittest.TestCase):
         self.assertEqual({k: p.config for k, p in self.providers.items()}, configs)
         self.fetcher.force_refresh.assert_not_called()
 
+    def test_internal_errors_never_reach_clients(self):
+        for error, status in ((ValueError('fixture-detail'), 400),
+                              (server.StateWriteError('fixture-detail'), 500)):
+            with patch.object(server, 'http_write', side_effect=error):
+                result = self.client.post('/api/device-settings', json={})
+            self.assertEqual(result.status_code, status)
+            self.assertNotIn('fixture-detail', result.get_json()['error'])
+            if status == 500:
+                self.assertIs(result.get_json()['saved'], False)
+
     def test_non_object_bodies(self):
         for url in ("/api/layout", "/api/app/uk_station/layout", "/api/settings",
                     "/api/device-settings", "/api/app/uk_station/settings",

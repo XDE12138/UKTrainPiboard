@@ -55,5 +55,15 @@ vm.runInContext(source.replace(/bootstrap\(\);\s*$/, ''), context);
   assert.equal(form().ical_url, 'replacement');
   elements[id+'_clear'].checked = true;
   assert.equal(form().ical_url, '');
+  vm.runInContext(`applyStateToUI = () => {};
+    state = {apps:{uk_station:{},system_status:{}}};
+    for (const app_id of ['__proto__','constructor',['__proto__'],'uk_station','system_status']) {
+      handleWSMessage({type:'app_layout_changed',app_id,layout:'single',slots:['mock']});
+      handleWSMessage({type:'app_settings_changed',app_id,app_settings:{language:'en'}});
+    }`,context);
+  assert.equal(vm.runInContext(`['layout','slots','app_settings'].some(key =>
+    key in Object.prototype || Object.hasOwn(Object,key))`,context),false);
+  assert.equal(vm.runInContext(`Object.values(state.apps).every(app =>
+    app.layout==='single' && app.slots[0]==='mock' && app.app_settings.language==='en')`,context),true);
   console.log('PASS console settings, health, rail failover and write-only credentials');
 })().catch(error=>{console.error(error);process.exitCode=1;});
