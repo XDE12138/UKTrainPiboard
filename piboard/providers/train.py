@@ -112,36 +112,20 @@ class TrainProvider(BaseProvider):
         resp.raise_for_status()
         data = resp.json()
 
-        from sources.train import TrainBoardData, TrainDeparture
+        from bindings.train_to_uk import TrainToUKBinding
+        from sources.train import TrainBoardData, TrainDeparture, set_uk_forecast
         departures = data.get("departures", {}).get("all", [])[:6]
         services = []
-        rows = []
-        for i, dep in enumerate(departures):
+        now = time.time()
+        for dep in departures:
             dest = dep.get("destination_name", "?")
             aimed = dep.get("aimed_departure_time", "")
-            expected = dep.get("expected_departure_time", "On time")
             services.append(TrainDeparture(dest or "?", aimed or "", dep.get("expected_departure_time") or "",
                                            str(dep.get("platform") or ""), dep.get("operator_name") or "", [],
                                            str(dep.get("status", "")).upper() == "CANCELLED"))
-            t = expected if expected and expected != aimed else aimed
-            rows.append(BoardRow(dest, t, highlight=(i == 0)))
-
-        return BoardContent(
-            header_left="RAIL",
-            header_right="",
-            header_right_clock_format="%H:%M",
-            title=departures[0]["destination_name"] if departures else "No services",
-            subtitle="Departures",
-            page_label=crs,
-            rows=rows,
-            footer="Transport API",
-            payload=TrainBoardData(crs, crs, services, [], time.time(), "departures"),
-            expires_at=time.time() + self.default_refresh_interval,
-            status_text="Live",
-            status_color="green",
-            ticker=f"Live departures from {crs}.",
-            provider_id=self.provider_id,
-        )
+            set_uk_forecast(services[-1], now)
+        return TrainToUKBinding().transform(TrainBoardData(
+            crs, crs, services, [], now, 'departures', source='transportapi'))
 
     # ------------------------------------------------------------------
     # Mock

@@ -19,7 +19,6 @@ Status: human visual review approved and the exact approved font deployed to Pi 
 - Service: active and enabled. Version/device-status interfaces and the console homepage returned normally; homepage access was also verified from the project computer.
 - Private configuration: canonical JSON checksum before and after is identical. The calendar URL, weather location and rail configuration were not overwritten.
 - Observation: temperature 47.2°C, throttling `0x0`.
-- Pi backup: `.visual-review/2026-11-12-font-deploy/before.tar.gz` inside the deployed project. The backup contains the previous font and version marker.
 - Public, redacted deployment evidence: `piboard/review_artifacts/font-review-2026-11-11/deployment.json`. The comparison-page builder displays deployed status only while the current font checksum matches this evidence.
 - No system service configuration, route/DNS file, data source, API contract or private state was deployed. Local pre-existing uncommitted work remains preserved.
 
@@ -27,7 +26,7 @@ Status: human visual review approved and the exact approved font deployed to Pi 
 
 Checked both 5x7 and 7x9 bitmap families, all four raster sizes, the full 95 printable ASCII characters, the degree sign and 12 representative Chinese characters. This covers 108 review entries and 432 size/character combinations. The bundled Chinese font itself is unchanged; this is not a review of every CJK glyph.
 
-The frozen baseline is the actual working-tree font at the start of this pass, including the earlier UI fixes. It is not reconstructed from an older Git commit. Its rendered glyphs and source checksum are retained in `piboard/review_artifacts/font-review-2026-11-11/before.json`; a source backup is in ignored `.visual-review/2026-11-11-fonts/dot_font.before.py`.
+The frozen baseline is the actual working-tree font at the start of this pass, including the earlier UI fixes. It is not reconstructed from an older Git commit. Its rendered glyphs and source checksum are retained in `piboard/review_artifacts/font-review-2026-11-11/before.json`.
 
 ## Glyph Findings
 

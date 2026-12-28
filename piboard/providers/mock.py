@@ -308,6 +308,11 @@ class MockProvider(BaseProvider):
             content, self._linked_train_provider, now)
         if content.status_text == "RETRYING":
             state, color = "WAIT", "orange"
+        elif self._linked_train_provider.refresh_failed:
+            state, color = 'STALE', 'orange'
+        if state != 'LIVE':
+            return {'state': state, 'state_color': color, 'summary': data_source,
+                    'right': state, 'detail': 'NO LIVE TRAIN DATA'}
         return {
             "state": state,
             "state_color": color,

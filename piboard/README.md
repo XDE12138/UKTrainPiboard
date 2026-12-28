@@ -54,7 +54,7 @@ This detailed technical guide is in Chinese. For a bilingual introduction, setup
 - 当前 MVP 是低功耗展示版：`single/mock + cycle`，默认轮换 `overview/train/weather/calendar`，动画关闭。
 - 运行版本可通过 `/api/version` 和 `/api/device-status.version` 回读；Pi 同步脚本会生成 `BUILD_INFO`。
 - 天气无 API Key 时走 Open-Meteo live path；可在控制台选择自动定位或手动城市。
-- Train 的 mock/demo 板面会显示 `DEMO` 和 `Rail demo data (mock)`；当前 `main` 使用 Huxley2 兼容 live endpoint，原 Azure endpoint 保留为 fallback。
+- Train 默认演示模式会显示 `DEMO`。个人非商用可在控制台选择 Trainiac，异常时自动尝试 Huxley2。
 - Calendar 无 iCal URL 时展示演示日程。私人订阅不会打进运行包。
 - 亮度滑杆已通过 host-level dimming overlay 生效，持久化字段是 `device_settings.brightness`，范围 `0.1-1.0`。
 - v0.1.1 验收记录见 `../docs/v0.1.1.md`；v0.1-demo 历史记录见 `../docs/v0.1-demo.md`。
@@ -116,7 +116,8 @@ piboard/
 ├── providers/
 │   ├── base.py                # BaseProvider 抽象基类
 │   ├── mock.py                # Mock Provider（内置3个预设，无需API）
-│   ├── train.py               # 列车时刻（支持 mock/huxley2/transportapi）
+│   ├── train.py               # 旧版铁路接口和 TransportAPI
+│   ├── train_bridge.py        # 演示、Trainiac、Huxley2、TransportAPI
 │   ├── weather.py             # 天气（默认 Open-Meteo，可选 OpenWeatherMap）
 │   ├── calendar_provider.py   # 日程（支持 mock/iCal URL）
 │   └── custom.py              # 自定义文本（Web 端直接编辑）
@@ -152,8 +153,10 @@ piboard/
 # 进入应用目录
 cd piboard
 
-# 安装依赖
-pip install -r requirements.txt
+# 建议 Python 3.11 或 3.12
+python3 -m venv .venv
+. .venv/bin/activate
+python3 -m pip install -r requirements.txt
 
 # 窗口模式（无需 Pi）
 python3 main.py --window
@@ -170,8 +173,8 @@ python3 preview_board.py
 ### 树莓派 Pi
 
 ```bash
-git clone <repo> /home/pi/piboard
-cd /home/pi/piboard
+git clone https://github.com/XDE12138/UKTrainPiboard.git "$HOME/CC-UK-TR"
+cd "$HOME/CC-UK-TR/piboard"
 chmod +x install.sh && ./install.sh
 sudo systemctl start piboard
 ```
@@ -218,11 +221,15 @@ python3 main.py --window --width 800 --height 480
 |--------|------|
 | `station_crs` | 出发站 CRS 代码（如 `KGX` = King's Cross） |
 | `destination_crs` | 目的地 CRS（可选，留空显示所有方向） |
-| `data_source` | `mock` / `huxley2` / `transportapi` |
+| `data_source` | `mock`（默认演示）/ `trainiac`（个人非商用）/ `huxley2` / `transportapi` |
 | `huxley2_base_url` | Huxley2 兼容 endpoint；默认 `https://national-rail-api.davwheat.dev` |
 | `api_key` | transportapi 模式需要 |
 
-Huxley2 是免费的 Darwin 数据代理，无需注册。v0.1.1 发布验收时原公开 endpoint 返回 HTTP 500；当前 `main` 已切到短期替代的 Huxley2 兼容 endpoint，并在 BHM 上验证 live 返回。
+在「数据源 → 列车数据」中输入三位出发站代码，选择 **Trainiac** 后保存并刷新。无需 API Key。此选项会把出发站和可选的途经站代码发给 Trainiac，失败时发给所配置的 Huxley2 服务。仅限个人非商业使用，不保证可用性；参阅 [Trainiac 条款及限额](https://github.com/trainiac-hq/docs#terms-of-use)。旧配置不会自动改源。选择 `huxley2` 只访问指定地址，不再内置 Azure 二次请求。
+
+- 正常每分钟刷新；连续失败的端点独立冷却 1、2、5、15 分钟，并遵循更长的 `Retry-After`。手动刷新不会绕过冷却。备用成功后，主源可用时优先切回。两者可能依赖相同的铁路上游，不保证互相兜底。
+- 车次按英国当地时间显示。`BUS` /「替代巴士」不是火车站台。Trainiac、Huxley2 给出的预计出发分钟已过，就不再列为下一班；晚点至未来的车次仍保留。刷新失败立即标明过期；正常刷新允许短暂网络延迟，快照满 70 秒也转过期。总览不显示过期车次，详情只保留计划时刻和原取消提示，满 120 秒撤下。换站或切源即清空旧缓存。
+- 控制台状态栏显示上次成功时间、实际来源、备用及故障提示。`/api/device-status` 保留 `sources` 原格式，另有 `rail`：`source` 与 `fallback` 标识上次成功的来源及是否为备用；`error` 表示主源错误，主备均失败时另有 `fallback_error`。`retry_after` 为最早可用端点的剩余冷却秒数，不是精确刷新倒计时。诊断不含地址、密钥或车次。
 
 ### 天气（`weather`）
 
@@ -232,7 +239,7 @@ Huxley2 是免费的 Darwin 数据代理，无需注册。v0.1.1 发布验收时
 |--------|------|
 | `city` | 城市名（如 `London`、`Beijing`） |
 | `location_mode` | `auto` / `manual` |
-| `api_key` | 可选 OpenWeatherMap API Key；留空使用 Open-Meteo |
+| `api_key` | 可选 OpenWeatherMap API Key；未设置或清除后使用 Open-Meteo |
 | `units` | `metric`（摄氏度）/ `imperial`（华氏度） |
 
 ### 日程（`calendar`）
@@ -264,17 +271,22 @@ Dual 布局的方向感知基于 `is_portrait(w, h)`（`h > w` 即为竖屏）�
 
 访问 `http://<Pi的IP>:8080`
 
+仅限可信局域网：没有登录保护，HTTP 不加密。能访问控制台的人仍能查看位置、站点和自定义内容，或更改设备设置。不要公开代理控制台或转发端口，不要把含凭据的 URL 填入普通地址栏。只使用可信的订阅和铁路服务。
+
+`main` 的 API 密钥、iCal 链接和 Huxley2 地址只写不读。留空并保存保留原值；输入新值替换，勾选「保存时清除」再保存才会删除。清除 Huxley2 地址后使用环境变量或默认服务。升级时关闭旧控制台标签页并重新打开。REST 与 WebSocket 均省略敏感配置；`/api/sources`、`/api/providers` 的 `secret_fields` 只说明哪些字段已有值。程序接入时省略字段即保留，显式传空字符串即清除。备份请安全保存本地 `data/state.json`，不要用接口响应覆盖它；该文件含明文私有配置，下一次成功写入后权限为 `0600`。
+
 - **看板控制** 提供五个页面入口。「切换」使用已保存的配置。「编辑」展开表单并保留本页会话的草稿。重载网页前请先保存。
 - **数据源** 管理来源配置，可单独刷新。更新状态和列车准点状态分开显示。
 - **设备状态** 显示主机运行状态、来源状态、亮度与语言。WebSocket 断线后自动重连。
-- **显示设置** 管理运行页面、亮度、主题、语言、动画和屏幕方向。方向修改后需要重启看板。选择布局和槽位后点击「应用布局」。
+- **显示设置**（手机为「设置」）→ **基础显示 → 亮度**：10%–100%，每档 5%，自动保存并立即生效。这是软件压暗，不调节硬件背光。方向修改后需要重启看板。选择布局和槽位后点击「应用布局」。
 
 ### API 端点
 
 ```
 GET  /api/version                 # 版本、提交、标签和部署来源
 GET  /api/device-status           # 设备和各数据源的运行状态
-GET  /api/state                   # 完整状态 JSON，含私有配置
+GET  /api/state                   # 控制台状态，不含已保存的密钥和订阅链接
+GET  /api/sources                 # 来源 schema、可编辑配置及 secret_fields
 GET  /api/providers               # 已注册 Provider 列表及 schema
 POST /api/layout                  # { "layout": "dual", "slots": ["train", "weather"] }
 POST /api/provider/<id>/config    # 更新 Provider 配置
@@ -306,7 +318,7 @@ WS   /ws                          # 双向实时通信
 ### Provider 系统
 - [x] `BaseProvider` 抽象基类（含 schema / fetch / cache 机制）
 - [x] Mock Provider（4 个完整预设：概览/火车/天气/日程）
-- [x] Train Provider（mock 已验收；当前 main 的 Huxley2 兼容 live endpoint 已用 BHM 验证；Transport API 为兼容路径）
+- [x] Train Provider（演示、Trainiac 及 Huxley2 主备、TransportAPI 兼容路径）
 - [x] Weather Provider（默认 Open-Meteo 已验收 + 可选 OpenWeatherMap）
 - [x] Calendar Provider（mock 已验收；iCal live 需要安全测试源，v0.1.1 未声明已验收）
 - [x] Custom Provider（Web 端直接编辑内容）
@@ -342,7 +354,7 @@ WS   /ws                          # 双向实时通信
 
 ### 高优先级
 
-- [ ] **Train live 稳定性复测** — 当前使用短期 Huxley2 兼容 endpoint；v0.2 前需要决定长期数据源策略或更清晰的 UI 失败状态。
+- [ ] **Train live 长期稳定性** — 观察多日刷新和真实上游中断后的恢复；模拟故障测试不等于服务可用性保证。
 - [ ] **Calendar iCal 公开测试源** — 使用不含个人日程的测试订阅验证 live path。
 - [ ] **Provider 刷新状态指示** — Web 端显示各 Provider 最后成功/失败时间。
 
@@ -500,14 +512,14 @@ from providers.my_provider import MyProvider
 
 ## 部署到树莓派
 
-已有服务请先看[保留配置的升级步骤](../docs/hybrid-display.md#部署到树莓派)。下列安装命令用于新设备。
+已有服务请先看[保留配置的升级步骤](../docs/hybrid-display.md#部署到树莓派)。下列安装命令仅用于新设备，需系统 Python 3.10 以上，建议 3.11 或 3.12。以普通用户运行，脚本会安装系统依赖、在仓库根目录创建 `.venv` 并注册服务。同步脚本不升级设备上的依赖，已有设备应单独核对服务解释器和依赖版本。
 
 ```bash
 # 1. 在 Pi 上克隆代码
-git clone <repo> /home/<pi-user>/CC-UK-TR
+git clone https://github.com/XDE12138/UKTrainPiboard.git "$HOME/CC-UK-TR"
 
 # 2. 运行安装脚本（自动配置 GPU、安装依赖、注册服务）
-cd /home/<pi-user>/CC-UK-TR/piboard
+cd "$HOME/CC-UK-TR/piboard"
 chmod +x install.sh
 ./install.sh
 

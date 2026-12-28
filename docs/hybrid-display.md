@@ -15,6 +15,8 @@
 
 ## 部署到树莓派
 
+首次连接前请独立核实设备 SSH 主机指纹。两个脚本均按 [`runtime-files.txt`](../piboard/deployment/runtime-files.txt) 复制运行文件，不同步本机配置。新增运行模块时须同时更新清单并纳入 Git；缺文件或符号链接会中止部署。远端备份包含私有配置，不要上传。
+
 在仓库根目录运行 `bash piboard/deployment/deploy-hybrid.command --check` 可离线校验。部署时将 `PIBOARD_PI_HOST` 设为 `user@host`，或在根目录的本机文件 `.env.piboard-host` 里单独写入一行 `user@host`。默认使用 SSH 的常规配置，也可用 `PIBOARD_SSH_IDENTITY` 指定密钥路径。然后运行 `bash piboard/deployment/deploy-hybrid.command`。脚本要求设备上已有 PiBoard 服务及配置，会在切换前保留旧版。
 
 ## 版本与运行包

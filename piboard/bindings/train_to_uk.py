@@ -7,7 +7,7 @@ TrainToUKBinding：将 TrainBoardData 映射为 BoardContent。
 - 不做网络请求，不读 config，不感知外部 API 格式
 - 渲染判断（颜色、布局）在这里决定，不在 Source 里
 
-mock 输出保持单趟车 calling-at 板；huxley2 live 输出为
+mock 输出保持单趟车 calling-at 板；实时输出为
 "下一班主视觉 + 后续出发列表" 的混合版 departure board。
 """
 from datetime import datetime
@@ -16,6 +16,18 @@ import time
 from bindings.base import BaseBinding
 from board.content import BoardContent, BoardRow
 from sources.train import TrainBoardData
+
+
+def short_destination(destination: str) -> str:
+    """Station names that would otherwise lose the distinguishing suffix."""
+    text = (destination or 'Unknown').strip()
+    return {
+        'Birmingham International': 'Birmingham Intl',
+        'Worcestershire Parkway': 'Worcs Parkway',
+        'Manchester Piccadilly': 'Manchester Picc',
+        'Liverpool Lime Street': 'Liverpool Lime',
+        'Worcester Foregate Street': 'Worcester F St',
+    }.get(text, text)
 
 
 class TrainToUKBinding(BaseBinding):
@@ -90,8 +102,7 @@ class TrainToUKBinding(BaseBinding):
             status_text=status_text,
             status_color=status_color,
             ticker=(
-                "Demo rail data only. Configure Train data_source=huxley2 "
-                "for live departures. "
+                "Demo rail data only. Select a live rail source in settings. "
                 + self._ticker(raw, dep, platform, updated)
             ),
             carriage_hint=self._CARRIAGE_HINT,
@@ -102,16 +113,16 @@ class TrainToUKBinding(BaseBinding):
         )
 
     def _transform_departures(self, raw: TrainBoardData) -> BoardContent:
-        """Render a live station departures board for Huxley2 data."""
+        """Render only normalized data, never pass diagnostics to the display."""
         updated_uk = self._uk_time_label(raw.fetched_at)
-        source_label = f"{raw.station_crs} LIVE DEPARTURES"
+        source = raw.source.upper() or 'RAIL'
+        source_label = f"{raw.station_crs}  /  {source}  /  {updated_uk} UK"
+        # The request starts every 60 s. Don't flash STALE while a normal
+        # replacement is in flight. An actual failure is signalled immediately.
+        expires = raw.fetched_at + 70
 
         if raw.error:
-            return self._transform_departures_unavailable(
-                raw=raw,
-                updated_uk=updated_uk,
-                source_label=source_label,
-            )
+            return self._transform_departures_unavailable(raw)
 
         if not raw.departures:
             return BoardContent(
@@ -124,7 +135,7 @@ class TrainToUKBinding(BaseBinding):
                 rows=[
                     BoardRow("STATION", raw.station_crs,
                              left_color="dim", right_color="dim"),
-                    BoardRow("SOURCE", "HUXLEY2",
+                    BoardRow("SOURCE", source,
                              left_color="dim", right_color="dim"),
                     BoardRow("UPDATED", f"{updated_uk} UK",
                              left_color="dim", right_color="dim"),
@@ -132,11 +143,11 @@ class TrainToUKBinding(BaseBinding):
                 footer=source_label,
                 status_text="CHECK LATER",
                 status_color="orange",
-                ticker=self._live_ticker(raw.station_crs, updated_uk),
+                ticker=' '.join(raw.messages) or None,
                 template="info",
                 title_size="LARGE",
                 provider_id="train",
-                expires_at=raw.fetched_at + 60,
+                expires_at=expires,
             )
 
         dep = raw.departures[0]
@@ -145,66 +156,43 @@ class TrainToUKBinding(BaseBinding):
         scheduled = dep.scheduled_dep or self._display_time(dep)
 
         rows = []
-        for i, later in enumerate(raw.departures[1:7]):
+        for i, later in enumerate(raw.departures[1:10]):
             rows.append(self._departure_row(later, highlight=(i == 0)))
 
         if not rows:
             rows.append(BoardRow("NO FURTHER SERVICES", "", left_color="dim"))
 
-        ticker = self._live_ticker(raw.station_crs, updated_uk)
-        if raw.messages:
-            ticker = f"{ticker} {' '.join(raw.messages)}"
-
         return BoardContent(
             header_left="RAIL",
             header_right="",
             header_right_clock_format="%H:%M CN",
-            title=self._title_destination(dep.destination),
+            title=short_destination(dep.destination),
             subtitle=f"NEXT {scheduled} UK" if scheduled else "NEXT -- UK",
             subtitle_color="amber",
-            page_label=f"PLATFORM {platform}" if platform else raw.station_crs,
+            page_label='BUS' if dep.is_bus else (f"PLATFORM {platform}" if platform else raw.station_crs),
             rows=rows,
             footer=source_label,
             status_text=status_text,
             status_color=status_color,
-            ticker=ticker,
+            ticker=' '.join(raw.messages) or None,
             template="train",
             title_size="AUTO",
             provider_id="train",
-            expires_at=raw.fetched_at + 60,
+            expires_at=expires,
         )
 
-    def _transform_departures_unavailable(
-            self, raw: TrainBoardData, updated_uk: str,
-            source_label: str) -> BoardContent:
-        reason = (raw.error or "UNAVAILABLE").upper()
+    def _transform_departures_unavailable(self, raw: TrainBoardData) -> BoardContent:
         return BoardContent(
             header_left="RAIL",
             header_right="",
             header_right_clock_format="%H:%M CN",
-            title="LIVE DATA OFF",
+            title="NO LIVE DATA",
             subtitle=f"{raw.station_crs} DEPARTURES",
             subtitle_color="amber",
             page_label="RETRYING",
-            rows=[
-                BoardRow("STATION", raw.station_crs,
-                         highlight=True),
-                BoardRow("SOURCE", "HUXLEY2",
-                         left_color="dim", right_color="amber"),
-                BoardRow("STATUS", reason,
-                         left_color="dim", right_color="orange"),
-                BoardRow("LAST TRY", f"{updated_uk} UK",
-                         left_color="dim", right_color="dim"),
-                BoardRow("DISPLAY", "STILL RUNNING",
-                         left_color="dim", right_color="green"),
-            ],
-            footer=source_label,
+            rows=[BoardRow('AUTOMATIC RETRY', left_color='orange')],
             status_text="RETRYING",
             status_color="orange",
-            ticker=(
-                f"{raw.station_crs} live departures temporarily unavailable. "
-                f"Data via Huxley2. Retrying every minute."
-            ),
             template="info",
             title_size="LARGE",
             provider_id="train",
@@ -217,42 +205,39 @@ class TrainToUKBinding(BaseBinding):
 
         status = (dep.estimated_dep or "").strip()
         status_upper = status.upper()
-        if status_upper in ("", "ON TIME"):
+        if not status_upper:
+            return 'TIME UNKNOWN', 'orange'
+        if status_upper == 'ON TIME':
             return "ON TIME", "green"
         if "CANCEL" in status_upper or "DELAY" in status_upper:
             return status_upper, "red"
         return f"EXP {status_upper}", "orange"
 
     def _departure_row(self, dep, highlight=False):
-        if dep.is_cancelled:
-            return BoardRow(
-                dep.destination,
-                "CANCELLED",
-                right_color="red",
-                highlight=highlight,
-            )
-
         status = (dep.estimated_dep or "").strip()
         status_upper = status.upper()
         right_color = "amber"
 
-        if status_upper in ("", "ON TIME"):
-            label = dep.scheduled_dep
+        if dep.is_cancelled:
+            label = f'{dep.scheduled_dep} CANCELLED'
+            right_color = 'red'
+        elif not status_upper:
+            label = f'{dep.scheduled_dep} UNKNOWN'
+            right_color = 'orange'
+        elif status_upper == 'ON TIME':
+            label = f'{dep.scheduled_dep} UK'
         elif "DELAY" in status_upper:
-            label = status_upper
+            label = f'{dep.scheduled_dep} DELAYED'
             right_color = "red"
         elif self._looks_like_time(status):
-            label = status
+            label = f'{dep.scheduled_dep} EXP {status}'
             right_color = "orange"
         else:
             label = status_upper
             right_color = "orange"
 
-        if self._looks_like_time(label):
-            label = f"{label} UK"
-
         return BoardRow(
-            dep.destination,
+            ('BUS ' if dep.is_bus else '') + short_destination(dep.destination),
             label,
             right_color=right_color,
             highlight=highlight,
@@ -274,24 +259,6 @@ class TrainToUKBinding(BaseBinding):
     @staticmethod
     def _uk_time_label(timestamp: float) -> str:
         return datetime.fromtimestamp(timestamp, ZoneInfo("Europe/London")).strftime("%H:%M")
-
-    @staticmethod
-    def _live_ticker(station_crs: str, updated_uk: str) -> str:
-        return (
-            f"{station_crs} live departures. UK rail times. "
-            f"Data via Huxley2. Updated {updated_uk} UK."
-        )
-
-    @staticmethod
-    def _title_destination(destination: str) -> str:
-        text = (destination or "Unknown").strip()
-        replacements = {
-            "Birmingham International": "Birmingham Intl",
-            "Manchester Piccadilly": "Manchester Picc",
-            "Liverpool Lime Street": "Liverpool Lime",
-            "Worcester Foregate Street": "Worcester F St",
-        }
-        return replacements.get(text, text)
 
     def _service_meta_rows(self, raw, dep, platform, status_text, status_color, updated):
         rows = [BoardRow("")]

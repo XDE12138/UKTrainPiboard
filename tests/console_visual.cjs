@@ -52,7 +52,7 @@ async function main() {
             if (await toggle.getAttribute('aria-expanded')!=='true') await toggle.click();
             const body = page.locator(`#source-body-${sid}`);
             assert.equal(await body.isVisible(),true);
-            await body.locator('input,select').last().scrollIntoViewIfNeeded();
+            await body.locator('input:visible,select:visible').last().scrollIntoViewIfNeeded();
             await page.screenshot({path:path.join(out,`${width}-source-${sid}.png`)});
             await toggle.click();
           }
@@ -89,6 +89,28 @@ async function interactions(page,out) {
   assert.equal(await source.getAttribute('aria-expanded'), 'true');
   assert.equal(await page.locator('[data-source="calendar"] .chevron').evaluate(el=>getComputedStyle(el).transitionDuration),'0s');
   assert.equal(await page.locator('#field_source_calendar_ical_url').getAttribute('type'), 'password');
+  const secret = page.locator('#field_source_calendar_ical_url');
+  const clear = page.locator('#field_source_calendar_ical_url_clear');
+  const saveCalendar = page.locator('[data-action="save-source"][data-source="calendar"]');
+  const fixture = 'https://example.invalid/fixture.ics';
+  const submitCalendar = async () => {
+    const sent = page.waitForRequest(r=>r.url().endsWith('/api/source/calendar/config?wait=1'));
+    await saveCalendar.click();
+    await page.waitForFunction(()=>!document.querySelector('[data-action="save-source"][data-source="calendar"]').disabled);
+    return (await sent).postDataJSON();
+  };
+  await secret.fill(fixture);
+  assert.equal((await submitCalendar()).ical_url, fixture);
+  assert.equal(await secret.inputValue(), '');
+  assert.ok(await clear.isVisible());
+  assert.equal(await page.evaluate(value => JSON.stringify(sources).includes(value), fixture), false);
+  assert.equal('ical_url' in (await submitCalendar()), false);
+  await clear.check();
+  assert.ok(await secret.isDisabled());
+  assert.equal((await submitCalendar()).ical_url, '');
+  assert.ok(!await clear.isVisible());
+  assert.ok(await secret.isEnabled());
+  console.log('PASS write-only calendar URL, retain and clear');
   const field = page.locator('#field_source_calendar_lookahead_days');
   await field.fill('5');
   const scroll = await page.locator('.content').evaluate(el => el.scrollTop);

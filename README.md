@@ -10,6 +10,10 @@ Display weather, personal calendars, UK rail updates and custom text on a retro 
 
 [**v0.1.4 运行包 / Runtime ZIP**](https://github.com/XDE12138/UKTrainPiboard/releases/download/v0.1.4/PiBoard-v0.1.4-runtime.zip) · [SHA-256](https://github.com/XDE12138/UKTrainPiboard/releases/download/v0.1.4/PiBoard-v0.1.4-runtime.zip.sha256) · [全部版本 / All releases](https://github.com/XDE12138/UKTrainPiboard/releases)
 
+> **使用私人日历或 API 密钥时请使用 `main`。** 旧运行包不含下述隐私修复和 Trainiac 支持。仅在可信局域网使用，勿将端口 8080 映射至公网。
+>
+> **Use `main` for private calendars or API keys.** Older releases lack the privacy fixes and Trainiac support. Keep port 8080 on a trusted LAN only.
+
 ![PiBoard v0.1.4 console with sample data](piboard/review_artifacts/impeccable/console-1440.png)
 
 ![Hybrid overview, weather and calendar with synthetic data](piboard/review_artifacts/hybrid/preview.png)
@@ -35,7 +39,7 @@ GitHub 的源码 ZIP、tar.gz 和运行包均包含与标签一致的 `VERSION`�
 ### 能展示什么
 
 - Overview：天气、日程、列车状态的综合摘要。
-- Train：英国铁路出发板样式；mock 模式明确标为 demo；当前 `main` 默认使用 Huxley2 兼容 live endpoint，并保留原 Huxley2 Azure 地址作为 fallback。
+- Train：英国铁路出发板。默认演示数据标为 DEMO；个人非商业使用可选择 Trainiac，故障时自动尝试 Huxley2，替代巴士单独标注。
 - Weather：无 OpenWeatherMap API Key 时走 Open-Meteo live；有 Key 时保留 OpenWeatherMap 路径。
 - Calendar：有 iCal URL 时走日历 live；未配置时显示 mock 日程。
 - Custom：手工编辑的自定义看板，不属于 live 数据源。
@@ -44,10 +48,12 @@ Web 控制台端口固定为 `8080`，常用检查端点为 `/api/state`、`/api
 
 ### 本地运行
 
-在解压后的运行包或仓库根目录打开终端，运行以下命令。
+建议使用 Python 3.11 或 3.12。在解压后的运行包或仓库根目录打开终端，运行以下命令。
 
 ```bash
 cd piboard
+python3 -m venv .venv
+. .venv/bin/activate
 python3 -m pip install -r requirements.txt
 python3 main.py --window
 ```
@@ -73,7 +79,7 @@ python3 -m unittest discover -s tests -p 'test_*.py'
 piboard/deployment/sync-to-pi.sh 'pi-user@pi-host-or-ip'
 ```
 
-也可以设置 `PIBOARD_PI_HOST=<pi-user@pi-host-or-ip>` 后运行同一脚本。脚本会同步 `piboard/`，安装 `piboard.service`，并在 Pi 运行目录生成 `BUILD_INFO`。运行时版本可通过：
+也可以设置 `PIBOARD_PI_HOST=<pi-user@pi-host-or-ip>` 后运行同一脚本。脚本只同步[运行清单](piboard/deployment/runtime-files.txt)中的文件，安装 `piboard.service`，并在 Pi 运行目录生成 `BUILD_INFO`。请先独立核实 SSH 主机指纹。运行时版本可通过：
 
 ```bash
 curl 'http://<pi-host-or-ip>:8080/api/version'
@@ -110,13 +116,15 @@ Environment=SDL_AUDIODRIVER=dummy
 
 ### 安全说明
 
+`main` 的控制台不回传已保存的 API 密钥或 iCal 链接。编辑时留空保留原值，勾选清除后保存才会删除。控制台没有登录或传输加密，能访问的人仍能读取位置、自定义内容和修改设置。不要分享原始接口输出或设备截图。详见[使用边界](piboard/README.md#web-控制台)。
+
 不要提交 `piboard/data/state.json`、`piboard/BUILD_INFO`、私有 iCal URL、个人日历链接、API token、真实密钥、本机路径、真实 LAN IP 或真实 Pi 主机名。需要配置时从 `piboard/data/state.example.json` 复制到本地运行态。
 
 ### 当前限制
 
 - 截图使用离线示例数据。设备验收反映检查时的运行状态，实时来源的可用性会变化。
 - Calendar 默认配置是 mock；私人订阅不会随源码同步。重复事件和跨日事件尚未完整支持。
-- Train live 依赖公开 Huxley2 兼容服务可用性；当前默认 endpoint 已切到短期替代服务，并保留原 Azure endpoint 作为 fallback。
+- 铁路实时数据依赖外部服务，不保证可用。刷新失败时只短暂保留带警告的计划时刻，数据满 2 分钟撤下，不用演示车次替代。详见[配置和限制](piboard/README.md#列车时刻train)。
 - 控制台没有登录保护，只适用于受信任的局域网，不应直接暴露到公网。浏览器定位需要安全访问环境；普通局域网 HTTP 可改用手动城市。
 - 写入 API 已补结构、字段类型和枚举校验；多端并发设置冲突及 OpenWeatherMap 概览兼容性仍有已知缺口，详见审计记录。
 - 当前版本未做长期负载测试。以往版本的短时采样见对应验收记录。
@@ -137,7 +145,7 @@ The GitHub source ZIP, tar.gz and runtime ZIP each include a `VERSION` file matc
 ### What It Displays
 
 - **Overview:** a combined summary of weather, calendar events and rail status.
-- **Train:** a UK railway departure-board layout. Mock data is labelled as demo. The live path on `main` defaults to a Huxley2-compatible endpoint, with the original Huxley2 Azure endpoint retained as a fallback.
+- **Train:** UK departures with labelled replacement buses. Demo is the default. Personal, non-commercial installations can opt into [Trainiac](https://github.com/trainiac-hq/docs) with automatic Huxley2 fallback.
 - **Weather:** uses Open-Meteo when no OpenWeatherMap API key is configured; the optional OpenWeatherMap path remains available with a key.
 - **Calendar:** reads the configured iCal subscription; without a URL, it shows mock events.
 - **Custom:** a manually edited board, not a live data source.
@@ -146,10 +154,12 @@ The web console listens on port **`8080`**. Diagnostic endpoints include `/api/s
 
 ### Run Locally
 
-Run these commands from the extracted runtime directory or repository root.
+Use Python 3.11 or 3.12. Run these commands from the extracted runtime directory or repository root.
 
 ```bash
 cd piboard
+python3 -m venv .venv
+. .venv/bin/activate
 python3 -m pip install -r requirements.txt
 python3 main.py --window
 ```
@@ -175,7 +185,7 @@ For first-time service installation, prepare the dependencies on the Pi, back up
 piboard/deployment/sync-to-pi.sh 'pi-user@pi-host-or-ip'
 ```
 
-Alternatively, set `PIBOARD_PI_HOST=pi-user@pi-host-or-ip` and run the same script without an argument. The script syncs `piboard/`, installs `piboard.service` and generates `BUILD_INFO` in the Pi runtime directory. Read the running version and device status with these endpoints, replacing the host placeholder:
+Alternatively, set `PIBOARD_PI_HOST=pi-user@pi-host-or-ip` and run the same script without an argument. Verify the SSH host key first. The script syncs only [listed runtime files](piboard/deployment/runtime-files.txt), installs `piboard.service` and generates `BUILD_INFO`. Read the running version and device status with these endpoints, replacing the host placeholder:
 
 ```bash
 curl 'http://<pi-host-or-ip>:8080/api/version'
@@ -214,13 +224,15 @@ Review records retain their original language; the runtime audit is in Chinese.
 
 ### Security
 
+On `main`, the console never returns saved API keys or iCal URLs. Leave a secret input blank to retain the current value, or select the clear checkbox and save to remove it. HTTP is unencrypted and there is no login: anyone with access can still read locations and custom text or change settings. Keep raw responses and device screenshots private.
+
 Never commit `piboard/data/state.json`, `piboard/BUILD_INFO`, private iCal URLs, personal calendar links, API tokens, real keys, personal filesystem paths, actual LAN IP addresses or private Pi hostnames. Start your local configuration from `piboard/data/state.example.json`; keep the resulting runtime state private.
 
 ### Current Limitations
 
 - Screenshots use offline sample data. Device checks reflect a point in time. Live feeds can change availability.
 - Calendar defaults to mock data. Private subscriptions are not synced with source code. Recurring and multi-day events are not fully supported.
-- Live train data depends on public Huxley2-compatible service availability. The default is a short-term replacement endpoint, with the original Azure endpoint retained as a fallback.
+- External rail feeds have no uptime guarantee. A failed update leaves a clearly marked timetable only until the snapshot is two minutes old. Demo data never replaces live departures automatically.
 - The console has no authentication and is intended only for a trusted LAN. Do not expose it directly to the public Internet. Browser geolocation requires a secure context; use manual city entry over ordinary LAN HTTP.
 - Write APIs now validate object structure, field types and enum values. Concurrent settings conflicts and OpenWeatherMap overview compatibility remain known gaps; see the runtime audit.
 - Long-duration performance remains unverified. Historical measurements are recorded with the corresponding releases.

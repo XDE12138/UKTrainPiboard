@@ -37,6 +37,7 @@ Settings 变化过滤说明：
 orientation 说明：
 - main.setup_pygame() 在启动时读取持久化 orientation；Host 不在运行中重建窗口。
 """
+import os
 import pygame
 import logging
 from state import app_state
@@ -61,6 +62,20 @@ class ScreenHost:
         self._logical_size = logical_size or screen.get_size()
         self._display_rotation = display_rotation % 360
         self._render_target = self._build_render_target()
+        # 机壳遮边按旋转前的阅读方向计算；保留完整输出分辨率，不缩放文字。
+        self._content_target = self._render_target
+        w, h = self._logical_size
+        raw = os.environ.get('PIBOARD_BOTTOM_INSET', '0')
+        try:
+            inset = int(raw)
+        except ValueError:
+            inset = -1
+        if not 0 <= inset <= h // 10:
+            log.warning('Ignoring invalid PIBOARD_BOTTOM_INSET (expected 0..%d)', h // 10)
+        elif inset:
+            self._render_target.fill((0, 0, 0))
+            self._content_target = self._render_target.subsurface((0, 0, w, h - inset))
+            log.info('Content area: %dx%d, bottom inset=%d px', w, h - inset, inset)
         self._registry = registry
         self._clock = pygame.time.Clock()
         self._running = False
@@ -218,7 +233,7 @@ class ScreenHost:
             # 渲染（保留原有 dirty flag + FPS 节流策略）
             if dirty or self._current_app.is_animating():
                 dt = self._clock.get_time() / 1000.0
-                self._current_app.render(self._render_target, dt)
+                self._current_app.render(self._content_target, dt)
                 # Host-level brightness dimming：app.render() 之后、flip() 之前。
                 # 所有 app（uk_station / system_status 等）统一经此路径，无需各自处理。
                 if self._brightness_overlay is not None:

@@ -24,6 +24,7 @@ Legacy compat 接口（标注 # COMPAT）：
 import threading
 import json
 import os
+import tempfile
 import copy
 import logging
 from typing import Dict, Any, List
@@ -31,6 +32,11 @@ from typing import Dict, Any, List
 from apps.catalog import APP_CATALOG, KNOWN_APP_IDS, DEFAULT_APP_ID
 
 log = logging.getLogger(__name__)
+
+
+class StateWriteError(Exception):
+    """A source change could not be committed to disk."""
+
 
 # app_settings 中包含的键（触发 layout 重建）；其余 settings 键归 device_settings
 _APP_SETTINGS_KEYS = frozenset({"color_theme", "animations_enabled", "language", "overview_rail"})
@@ -156,7 +162,7 @@ class AppState:
 
     def _init(self):
         self._rlock = threading.RLock()
-        self._persist_lock = threading.Lock()   # 串行化写盘，独立于 _rlock
+        self._persist_lock = threading.RLock()  # 串行化写盘，独立于 _rlock
         self._save_path: str = ""               # 绑定后 canonical setter 自动落盘
         self._state: Dict[str, Any] = _default_state()
 
@@ -227,13 +233,17 @@ class AppState:
         self._persist()
 
     def update_source_config(self, source_id: str, config: Dict[str, Any]):
-        with self._rlock:
-            if source_id not in self._state["source_configs"]:
-                self._state["source_configs"][source_id] = {}
-            self._state["source_configs"][source_id].update(config)
-            self._state["dirty"] = True
+        # Commit a private snapshot before exposing a clear/replacement to readers.
+        with self._persist_lock:
+            if self._save_path:
+                snapshot = self.get_all()
+                snapshot['source_configs'].setdefault(source_id, {}).update(config)
+                if not self.save(self._save_path, snapshot=snapshot):
+                    raise StateWriteError('无法保存配置，请检查存储空间和文件权限。')
+            with self._rlock:
+                self._state['source_configs'].setdefault(source_id, {}).update(config)
+                self._state['dirty'] = True
         log.info(f"Source config updated: {source_id}")
-        self._persist()
 
     @staticmethod
     def _sanitize_device_settings(settings: Dict[str, Any]) -> Dict[str, Any]:
@@ -249,17 +259,17 @@ class AppState:
         filtered: Dict[str, Any] = {}
         for k, v in settings.items():
             if k not in _DEVICE_SETTINGS_KEYS:
-                log.warning(f"device_settings: unknown key '{k}', ignored")
+                log.warning("device_settings: unknown key ignored")
                 continue
             if k == "brightness":
                 try:
                     v = float(v)
                 except (TypeError, ValueError):
-                    log.warning(f"device_settings: non-numeric brightness='{v}', ignored")
+                    log.warning("device_settings: non-numeric brightness ignored")
                     continue
                 v = max(0.1, min(1.0, v))
             if k == "orientation" and v not in ("landscape", "portrait"):
-                log.warning(f"device_settings: invalid orientation='{v}', ignored")
+                log.warning("device_settings: invalid orientation ignored")
                 continue
             filtered[k] = v
         return filtered
@@ -281,7 +291,7 @@ class AppState:
                 return
             self._state["apps"][app_id]["app_settings"].update(settings)
             self._state["dirty"] = True
-        log.info(f"App settings updated: app={app_id}, settings={settings}")
+        log.info('App settings updated: app=%s', app_id)
         self._persist()
 
     def set_current_app(self, app_id: str) -> bool:
@@ -348,7 +358,7 @@ class AppState:
         if self._save_path:
             self.save(self._save_path)
 
-    def save(self, path: str):
+    def save(self, path: str, *, snapshot=None) -> bool:
         """保存 canonical 状态到 JSON 文件（串行化 + durability + 原子替换）。
 
         写入顺序：
@@ -359,18 +369,22 @@ class AppState:
           5. fsync(parent dir)  把 rename 的目录项也同步，防止断电后目录看不到新文件
         """
         with self._persist_lock:
+            tmp_path = None
+            installed = False
             try:
-                data = self.get_all()
+                data = self.get_all() if snapshot is None else snapshot
                 # 不持久化 dirty 标志
                 data.pop("dirty", None)
                 dir_path = os.path.dirname(path) or "."
-                tmp_path = path + ".tmp"
                 os.makedirs(dir_path, exist_ok=True)
-                with open(tmp_path, "w", encoding="utf-8") as f:
+                fd, tmp_path = tempfile.mkstemp(dir=dir_path, prefix='.state-', suffix='.tmp')
+                with os.fdopen(fd, "w", encoding="utf-8") as f:
                     json.dump(data, f, indent=2, ensure_ascii=False)
                     f.flush()               # 用户态缓冲 → OS 页缓存
                     os.fsync(f.fileno())    # OS 页缓存 → 存储介质
                 os.replace(tmp_path, path)  # POSIX 原子 rename
+                installed = True
+                tmp_path = None
                 # 父目录 fsync：把 rename 产生的目录项变更也落盘
                 dir_fd = os.open(dir_path, os.O_RDONLY)
                 try:
@@ -378,7 +392,15 @@ class AppState:
                 finally:
                     os.close(dir_fd)
             except Exception as e:
-                log.error(f"State save failed: {e}")
+                log.error('State save failed: %s', type(e).__name__)
+            finally:
+                if tmp_path:
+                    try:
+                        os.unlink(tmp_path)
+                    except OSError:
+                        log.warning('Could not remove temporary state file')
+            # Directory fsync failure cannot undo a completed replacement.
+            return installed
 
     def load(self, path: str):
         """从 JSON 文件恢复状态；自动处理 v0 → v1 迁移。"""
@@ -395,7 +417,7 @@ class AppState:
             elif version == 1:
                 migrated = saved
             else:
-                log.warning(f"Unknown schema_version={version}, using defaults")
+                log.warning('Unknown schema version, using defaults')
                 return
 
             with self._rlock:
@@ -447,17 +469,14 @@ class AppState:
                 # 校验 current_app：对照 catalog 的 KNOWN_APP_IDS 校验，而不是
                 # restored["apps"].keys()，避免持久化中的 unknown app 条目被误认为合法。
                 if restored["current_app"] not in KNOWN_APP_IDS:
-                    log.warning(
-                        f"Loaded current_app='{restored['current_app']}' is not in "
-                        f"known apps {KNOWN_APP_IDS}; falling back to '{DEFAULT_APP_ID}'"
-                    )
+                    log.warning('Unknown saved app, falling back to default')
                     restored["current_app"] = DEFAULT_APP_ID
 
                 self._state = restored
 
-            log.info(f"State loaded from {path} (schema_version={version or 'v0→v1'})")
+            log.info("State loaded (schema_version=%s)", version or 'v0→v1')
         except Exception as e:
-            log.error(f"State load failed: {e}")
+            log.error('State load failed: %s', type(e).__name__)
 
 
 # 模块级单例

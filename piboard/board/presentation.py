@@ -3,8 +3,11 @@ import datetime as dt
 import math
 import time
 from dataclasses import dataclass, replace
+from zoneinfo import ZoneInfo
 
 from board.content import BoardContent, BoardRow as Row
+from bindings.train_to_uk import TrainToUKBinding, short_destination
+from sources.train import MAX_BOARD_AGE
 
 SOURCES = {"weather": "天气", "calendar": "日历", "train": "铁路"}
 DAYS = "一二三四五六日"
@@ -171,15 +174,25 @@ def _service(dep):
         return "已取消", "red"
     if "DELAY" in value:
         return "晚点", "orange"
-    if value == "ON TIME" or (value and value == dep.scheduled_dep):
+    if value == "ON TIME":
         return "准点", "green"
     return ("预计 " + value if value else "时间待定"), "orange"
 
 
+def _upcoming(raw, now):
+    # A fresh feed can still list a bus whose predicted minute has passed.
+    # Keep delayed trains with a future prediction, and explicit cancellations.
+    if not raw or raw.mode != 'departures':
+        return raw
+    minute = int(now // 60) * 60
+    deps = [d for d in raw.departures if d.forecast_at is None or d.forecast_at >= minute]
+    return raw if len(deps) == len(raw.departures) else replace(raw, departures=deps)
+
+
 def _rail(c, raw):
     if raw.error:
-        return replace(c, title="铁路暂不可用", subtitle=raw.station_name, page_label=raw.station_crs,
-                       rows=[Row("服务异常", raw.error, right_color="red")], footer="", ticker=None)
+        return replace(c, title="铁路暂不可用", subtitle=raw.station_crs, page_label='自动重试',
+                       rows=[], footer="", ticker=None)
     if not raw.departures:
         return replace(c, title="暂无车次", page_label=raw.station_crs, rows=[], status_text="稍后再查")
     if raw.mode == "calling_at":
@@ -192,13 +205,37 @@ def _rail(c, raw):
     rows = []
     if raw.messages:
         rows.append(Row("有铁路公告", "见下方", "orange", "orange"))
-    for later in raw.departures[1:7]:
+    for later in raw.departures[1:10]:
         status, tint = _service(later)
-        rows.append(Row(later.destination, later.scheduled_dep + " " + status, right_color=tint))
+        name = ('巴士 ' if later.is_bus else '') + short_destination(later.destination)
+        rows.append(Row(name, later.scheduled_dep + ' ' + status, right_color=tint))
     return replace(c, subtitle=f"{dep.scheduled_dep} UK  {label}", subtitle_color=color,
-                   page_label=f"站台 {dep.platform}" if dep.platform else raw.station_crs,
+                   page_label='替代巴士' if dep.is_bus else (f"站台 {dep.platform}" if dep.platform else raw.station_crs),
                    rows=rows or [Row("暂无后续车次")], status_text="",
                    ticker=" ".join(raw.messages) or None)
+
+
+def _rail_snapshot(c, raw, zh, now, label):
+    """A failed update can retain scheduled times, never an old live prediction."""
+    if (not raw or not raw.departures or not 0 <= now - raw.fetched_at < MAX_BOARD_AGE):
+        return BoardContent(header_left='RAIL', title='铁路暂不可用' if zh else 'NO LIVE DATA',
+                            subtitle=getattr(raw, 'station_crs', ''),
+                            page_label='自动重试' if zh else 'RETRYING',
+                            status_text=label, status_color='orange', template='info', provider_id='train')
+    stamp = dt.datetime.fromtimestamp(raw.fetched_at, ZoneInfo('Europe/London')).strftime('%H:%M')
+    first = raw.departures[0]
+    bus = '巴士' if zh else 'BUS'
+    def schedule(dep):
+        if dep.is_cancelled:
+            return dep.scheduled_dep + (' 已取消' if zh else ' CANCELLED')
+        return dep.scheduled_dep + ' UK'
+    rows = [Row((bus + ' ' if dep.is_bus else '') + short_destination(dep.destination), schedule(dep),
+                right_color='red' if dep.is_cancelled else 'dim') for dep in raw.departures[1:10]]
+    return replace(c, header_left='已过期 RAIL' if zh else 'STALE RAIL', header_color='orange',
+                   subtitle=('计划 ' if zh else 'SCHED ') + schedule(first), subtitle_color='orange',
+                   page_label=bus if first.is_bus else raw.station_crs, rows=rows, ticker=None,
+                   footer='仅供参考' if zh else 'SCHEDULE ONLY',
+                   status_text=label + ' / ' + stamp + ' UK', status_color='orange', payload=None)
 
 
 def overview(providers, health, now, zh):
@@ -215,7 +252,7 @@ def overview(providers, health, now, zh):
         if health.get(key, {}).get("state") == "LIVE":
             return providers[key].get_content().payload
 
-    calendar, weather, train = live("calendar"), live("weather"), live("train")
+    calendar, weather, train = live("calendar"), live("weather"), _upcoming(live("train"), now)
     agenda, focus = _agenda(calendar, now) if calendar else ([], None)
     if focus:
         day, when, subtitle, detail = focus.labels(today, zh)
@@ -247,8 +284,9 @@ def overview(providers, health, now, zh):
             label = "CANCELLED" if dep.is_cancelled else dep.estimated_dep or "TIME UNKNOWN"
             if ":" in label:
                 label = "EXP " + label + " UK"
+        prefix = ('巴士 ' if zh else 'BUS ') if dep.is_bus else ''
         rows.extend([Row("RAIL", train.station_crs, section=True),
-                     Row(dep.destination, dep.scheduled_dep + " UK", right_color=color),
+                     Row(prefix + short_destination(dep.destination), dep.scheduled_dep + " UK", right_color=color),
                      Row(label, left_color=color)])
     alerts.sort(key=lambda a: ("ERROR", "STALE", "WAIT").index(a[1]))
     if alerts:
@@ -299,6 +337,12 @@ def present(key, providers, language, now, overview_rail=True):
         return BoardContent(header_left=key.upper(), title=label, title_color=color, status_text="",
                             status_color=color, provider_id=key)
     raw = c.payload
+    if key == 'train' and raw:
+        raw = _upcoming(raw, now)
+        if raw is not c.payload:
+            c = TrainToUKBinding().transform(raw)
+    if key == 'train' and state in ('STALE', 'ERROR') and not c.source_error:
+        return _rail_snapshot(c, raw, zh, now, label)
     if zh and raw:
         if key == "calendar":
             c = _calendar(c, raw, now)
@@ -312,9 +356,6 @@ def present(key, providers, language, now, overview_rail=True):
             label += f" · {age}分钟前" if zh else f" · {age}M AGO"
         if key == "calendar" and state != "MOCK":
             c = replace(c, subtitle="暂无可靠日程" if zh else "SCHEDULE UNAVAILABLE",
-                        page_label="", rows=[], ticker=None, footer="")
-        if key == "train" and state in ("STALE", "ERROR") and not c.source_error:
-            c = replace(c, title="暂无实时车次" if zh else "NO LIVE DATA", subtitle="",
                         page_label="", rows=[], ticker=None, footer="")
         tag = "DEMO" if state == "MOCK" else (HEALTH[state][0] if zh else state)
         return replace(c, header_left=tag + " " + c.header_left, header_color=color,
@@ -339,7 +380,9 @@ class DisplayProvider:
         now = time.time()
         inputs = tuple(getattr(p, "_cached_content", None) for p in self.providers.values())
         stamp = (int(now // 60), tuple((id(c), getattr(p, "refresh_failed", False),
-                                       bool(c and c.expires_at and now >= c.expires_at))
+                                       bool(c and c.expires_at and now >= c.expires_at),
+                                       bool(c and c.provider_id == 'train' and c.payload and
+                                            now >= c.payload.fetched_at + MAX_BOARD_AGE))
                                       for p, c in zip(self.providers.values(), inputs)))
         if stamp != self._stamp:
             self._view = present(self.provider_id, self.providers, self.language, now, self.overview_rail)

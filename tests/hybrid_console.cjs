@@ -31,5 +31,29 @@ vm.runInContext(source.replace(/bootstrap\(\);\s*$/, ''), context);
     assert.match(html, /日程 · 演示/);
     assert.match(html, /天气 · 已更新/);
   }
-  console.log('PASS console settings, summary and three source-health views');
+  vm.runInContext(`deviceStatus = {sources:{train:{state:'LIVE',updated:1700000000}},
+    rail:{source:'huxley2',fallback:true,error:'HTTP 500',retry_after:120}};renderHealth()`, context);
+  assert.match(elements['source-health'].innerHTML, /Huxley2（备用）.*主源.*HTTP 500.*2 分钟/);
+  vm.runInContext(`deviceStatus = {sources:{train:{state:'ERROR',updated:1700000000}},
+    rail:{source:'trainiac',fallback:false,error:'TIMEOUT',retry_after:25}};renderHealth()`, context);
+  assert.match(elements['sources-health'].innerHTML, /上次成功.*Trainiac.*请求超时.*25 秒/);
+  vm.runInContext(`deviceStatus = {sources:{train:{state:'ERROR',updated:1700000000}},
+    rail:{source:'huxley2',fallback:true,error:'TIMEOUT',fallback_error:'HTTP 503',retry_after:30}};renderHealth()`, context);
+  assert.match(elements['sources-health'].innerHTML, /上次来源 Huxley2（备用）.*主源请求超时.*备用源.*HTTP 503/);
+  vm.runInContext(`sources.calendar = {schema:{ical_url:{type:'string',secret:true}},
+    secret_fields:{ical_url:true},config:{}}`, context);
+  const html = vm.runInContext(`renderField('calendar','ical_url',sources.calendar.schema.ical_url,
+    {ical_url:'fixture-only'},'page')`, context);
+  assert.ok(!html.includes('fixture-only'));
+  assert.match(html, /留空保留/);
+  const id = 'field_page_calendar_ical_url';
+  elements[id] = {value:''};
+  elements[id+'_clear'] = {checked:false};
+  const form = () => vm.runInContext(`collectSourceConfig('calendar','page')`,context);
+  assert.deepEqual(Object.keys(form()), []);
+  elements[id].value = 'replacement';
+  assert.equal(form().ical_url, 'replacement');
+  elements[id+'_clear'].checked = true;
+  assert.equal(form().ical_url, '');
+  console.log('PASS console settings, health, rail failover and write-only credentials');
 })().catch(error=>{console.error(error);process.exitCode=1;});

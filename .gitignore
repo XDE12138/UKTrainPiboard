@@ -23,10 +23,38 @@ piboard/BUILD_INFO
 piboard/data/state.json
 piboard/data/*.tmp
 handover_summary.md
+/HANDOFF.md
+/AGENTS.md
+/hardware/
+/AI-chat/
+/docs/superpowers/
+/piboard_prompt*.md
+/piboard/docs/rpi-deployment-*.md
+/piboard/pics/
+/piboard-deploy-*.png
+/piboard-kmsdrm-*.png
+/piboard/weather-*-live-check.*
+/piboard/review_artifacts/
+**/state.json.*
+**/state.*.json
+!piboard/data/state.example.json
+*.ics
+*.pem
+*.key
+*.p12
+*.pfx
+*.bak
+*.backup
+*.bkp
+*.heic
+*.HEIC
+*.zip
+*.tar.gz
+*.tgz
+backups/
+private/
+node_modules/
 
 # Runtime logs / scratch captures
 *.log
 *.b64
-
-# Local diagnostics that can include console, hostname, or LAN details
-piboard/review_artifacts/pi-acceptance-v0.1-demo/custom-framebuffer.png

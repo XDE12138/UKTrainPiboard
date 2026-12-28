@@ -1,4 +1,5 @@
 from abc import ABC, abstractmethod
+import time
 from board.content import BoardContent
 from typing import Optional, Dict, Any
 
@@ -27,6 +28,19 @@ class BaseProvider(ABC):
     def get_content(self) -> BoardContent:
         """返回缓存内容，供渲染层调用（主线程安全）"""
         return self._cached_content or self._empty_content()
+
+    def refresh(self) -> bool:
+        """Fetch and publish. Providers with configuration snapshots may override this."""
+        try:
+            content = self.fetch()
+        except Exception:
+            self.refresh_failed = True
+            raise
+        self._cached_content = content
+        self.refresh_failed = content.source_error
+        if not content.source_error:
+            self.last_success = getattr(content.payload, 'fetched_at', None) or time.time()
+        return not content.source_error
 
     def get_config_schema(self) -> Dict:
         """

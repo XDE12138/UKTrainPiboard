@@ -1,7 +1,7 @@
 """
 TrainSource：列车数据获取与归一化。
 
-mock 路径提供稳定演示数据；huxley2 路径提供 live departures 归一化。
+演示与实时来源严格隔离。家用模式首选 Trainiac，Huxley2 可单独选用。
 transportapi 暂由 TrainSourceBridge 回退到旧 TrainProvider。
 
 职责边界：
@@ -9,17 +9,47 @@ transportapi 暂由 TrainSourceBridge 回退到旧 TrainProvider。
 - 不构造 BoardContent，不做任何渲染相关判断
 - 写入 self._cached_data，满足 BaseSource 约定
 """
+import datetime as dt
 import logging
+import math
 import os
+import re
 import time
 from dataclasses import dataclass
+from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
-from typing import List, Tuple
+from typing import List, Optional, Tuple
+from zoneinfo import ZoneInfo
+
+import requests
 from sources.base import BaseSource
 
 HUXLEY2_BASE = "https://national-rail-api.davwheat.dev"
-HUXLEY2_FALLBACK_BASES = ("https://huxley2.azurewebsites.net",)
+TRAINIAC_BASE = 'https://api.traini.ac/v1/departures'
+BACKOFF = (60, 120, 300, 900)
+MAX_BOARD_AGE = 120
 log = logging.getLogger(__name__)
+
+
+def _retry_delay(value):
+    if not value:
+        return 0
+    try:
+        if value.isascii() and value.isdigit():
+            return int(value[:10])
+        deadline = parsedate_to_datetime(value)
+        if deadline.tzinfo:
+            return max(0, deadline.timestamp() - time.time())
+    except (TypeError, ValueError, OverflowError, OSError):
+        pass
+    return 0
+
+
+@dataclass(frozen=True)
+class _Failure:
+    reason: str
+    count: int
+    retry_at: float
 
 
 class _TextExtractor(HTMLParser):
@@ -45,6 +75,8 @@ class TrainDeparture:
     operator: str                           # 运营商，如 "LNER"
     calling_at: List[Tuple[str, str]]       # 途经站：(站名, 时刻)，如 [("Newcastle", "12:35"), ...]
     is_cancelled: bool = False
+    is_bus: bool = False
+    forecast_at: Optional[float] = None  # Absolute time, including date and UTC offset.
 
 
 @dataclass
@@ -57,42 +89,47 @@ class TrainBoardData:
     fetched_at: float                       # Unix timestamp
     mode: str = "calling_at"                # calling_at | departures
     error: str = ""                         # live source failure summary, empty when OK
+    source: str = ""                        # actual responding source, never a URL
+
+
+def set_uk_forecast(dep, generated_at):
+    """Legacy feeds give only HH:MM. Choose the closest UK date/fold."""
+    estimate = dep.estimated_dep.strip()
+    if not estimate or estimate.upper() == 'ON TIME':
+        estimate = dep.scheduled_dep
+    if dep.is_cancelled or not re.fullmatch(r'(?:[01]\d|2[0-3]):[0-5]\d', estimate):
+        return
+    local = dt.datetime.fromtimestamp(generated_at, ZoneInfo('Europe/London'))
+    hh, mm = map(int, estimate.split(':'))
+    target = local.replace(hour=hh, minute=mm, second=0, microsecond=0)
+    candidates = [(target + dt.timedelta(days=day)).replace(fold=fold).timestamp()
+                  for day in (-1, 0, 1) for fold in (0, 1)]
+    dep.forecast_at = min(candidates, key=lambda ts: abs(ts - generated_at))
 
 
 class TrainSource(BaseSource):
     """
     列车数据 Source。
 
-    实现 mock 与 huxley2 路径；transportapi 暂由旧 Provider 处理。
+    transportapi 由旧 Provider 处理。一次配置对应一个实例及独立的冷却记录。
     构造时接收 config dict，与 TrainProvider 保持相同配置键名。
     """
 
     def __init__(self, config: dict = None, force_mock: bool = False):
         super().__init__("train", force_mock=force_mock)
         self.config = config or {}
+        self._failures = {}
 
     def fetch(self) -> TrainBoardData:
-        """
-        获取并归一化列车数据。
-
-        mock 返回稳定演示数据；huxley2 返回 live departure board 数据。
-        transportapi 仍由 TrainSourceBridge 显式 fallback 到旧 TrainProvider。
-        """
         data_source = self.config.get("data_source", "mock")
         if data_source == "mock":
             data = self._mock_data()
-            self._cached_data = data
-            return data
-        if data_source == "huxley2":
-            data = self._huxley2_data()
-            self._cached_data = data
-            return data
-        raise NotImplementedError(
-            f"TrainSource.fetch() only implements mock and huxley2 paths. "
-            f"data_source='{data_source}' is not yet supported here. "
-            f"transportapi is handled by TrainSourceBridge via fallback "
-            f"to the legacy TrainProvider."
-        )
+        elif data_source in ('trainiac', 'huxley2'):
+            data = self._live_data(data_source)
+        else:
+            raise NotImplementedError('Use TrainSourceBridge for other rail providers')
+        self._cached_data = data
+        return data
 
     # ------------------------------------------------------------------
     # Mock 路径
@@ -129,57 +166,116 @@ class TrainSource(BaseSource):
         )
 
     # ------------------------------------------------------------------
-    # Huxley2 路径
+    # 每个端点独立冷却。定时任务仍按分钟运行，冷却中不产生请求。
     # ------------------------------------------------------------------
 
-    def _huxley2_data(self) -> TrainBoardData:
-        """Fetch live departures from Huxley2 and normalize them."""
-        crs = self.config.get("station_crs", "KGX").upper()
-        try:
-            import requests
-        except ImportError as exc:
-            return self._huxley2_unavailable(crs=crs,
-                                             reason="NO REQUESTS",
-                                             exc=exc)
+    def retry_after(self):
+        failures = self._failures.copy()
+        if not failures:
+            return 0
+        return max(0, math.ceil(min(f.retry_at for f in failures.values()) - time.monotonic()))
 
-        dest = self.config.get("destination_crs", "").upper()
-        last_reason = "NETWORK"
-        last_exc: Exception = RuntimeError(last_reason)
-        for base_url in self._huxley2_base_urls():
-            url = self._huxley2_url(base_url, crs, dest, rows=10)
+    def primary_error(self):
+        failure = self._failures.get(self.config.get('data_source'))
+        return failure.reason if failure else ''
+
+    def fallback_error(self):
+        failure = self._failures.get('huxley2')
+        return failure.reason if failure and self.config.get('data_source') == 'trainiac' else ''
+
+    def _live_data(self, primary):
+        crs = self.config.get('station_crs', 'KGX').strip().upper()
+        dest = self.config.get('destination_crs', '').strip().upper()
+        if not re.fullmatch('[A-Z0-9]{3}', crs) or (dest and not re.fullmatch('[A-Z0-9]{3}', dest)):
+            return self._unavailable('RAIL', 'CONFIG')
+        endpoints = ('trainiac', 'huxley2') if primary == 'trainiac' else ('huxley2',)
+        for name in endpoints:
+            previous = self._failures.get(name)
+            started = time.monotonic()
+            if previous and started < previous.retry_at:
+                continue
+            retry = 0
             try:
-                resp = requests.get(url, timeout=10)
-                resp.raise_for_status()
-                payload = resp.json()
-                break
-            except (requests.RequestException, ValueError) as exc:
-                last_reason = self._huxley2_error_reason(requests, exc)
-                last_exc = exc
-                log.warning(
-                    "Huxley2 unavailable [%s] via %s: %s",
-                    crs, base_url, last_reason,
-                )
-        else:
-            return self._huxley2_unavailable(
-                crs=crs, reason=last_reason, exc=last_exc)
+                board = self._request(name, crs, dest)
+            except requests.HTTPError as exc:
+                reason = 'NETWORK'
+                if exc.response is not None:
+                    reason = f'HTTP {exc.response.status_code}'
+                    retry = _retry_delay(exc.response.headers.get('Retry-After'))
+            except requests.Timeout:
+                reason = 'TIMEOUT'
+            except (ValueError, TypeError, KeyError, AttributeError, OverflowError, IndexError):
+                reason = 'BAD DATA'
+            except requests.RequestException:
+                reason = 'NETWORK'
+            else:
+                if self._failures.pop(name, None):
+                    log.info('Rail %s recovered', name)
+                return board
+            count = previous.count + 1 if previous else 1
+            delay = BACKOFF[min(count, len(BACKOFF)) - 1]
+            deadline = max(started + delay, time.monotonic() + retry)
+            self._failures[name] = _Failure(reason, count, deadline)
+            log.warning('Rail %s: %s; cooldown %ds', name, reason,
+                        math.ceil(deadline - time.monotonic()))
+        return self._unavailable(crs, self.primary_error())
 
+    def _request(self, name, crs, dest):
+        if name == 'trainiac':
+            from sources.trainiac import parse_departures
+            params = {'limit': 10}
+            if dest:
+                params['calling_at'] = dest
+            resp = requests.get(f'{TRAINIAC_BASE}/{crs}', params=params, timeout=(4, 4),
+                                headers={'User-Agent': 'PiBoard (personal home display)'})
+            resp.raise_for_status()
+            return parse_departures(resp.json(), crs, dest, time.time())
+        url = self._huxley2_url(self._huxley2_base_urls()[0], crs, dest, rows=10)
+        resp = requests.get(url, timeout=(2.5, 4))
+        resp.raise_for_status()
+        payload = resp.json()
+        if (payload.get('crs') != crs or not isinstance(payload.get('locationName'), str)
+                or not payload['locationName'] or payload.get('areServicesAvailable') is False):
+            raise ValueError('Invalid station board')
+        generated = dt.datetime.fromisoformat(payload['generatedAt'].replace('Z', '+00:00'))
+        now = time.time()
+        if not generated.tzinfo or not -60 <= now - generated.timestamp() < 60:
+            raise ValueError('Unreliable board timestamp')
+
+        if 'trainServices' not in payload and 'busServices' not in payload:
+            raise ValueError('Missing departure lists')
         departures = []
-        for svc in payload.get("trainServices") or []:
-            departures.append(self._normalize_huxley_service(svc))
+        for key in ('trainServices', 'busServices'):
+            items = payload.get(key)
+            if items is None:
+                continue
+            if not isinstance(items, list):
+                raise ValueError('Invalid services')
+            for svc in items:
+                if not svc.get('isSuppressed') and not svc.get('isDeparted'):
+                    departures.append(self._normalize_huxley_service(svc, key == 'busServices'))
+        # Merge train and bus arrays across midnight, retaining recently delayed services.
+        local = generated.astimezone(ZoneInfo('Europe/London'))
+        minute = local.hour * 60 + local.minute
+        for dep in departures:
+            set_uk_forecast(dep, generated.timestamp())
+        def order(dep):
+            hh, mm = map(int, dep.scheduled_dep.split(':'))
+            return (hh * 60 + mm - minute + 720) % 1440
+        departures.sort(key=order)
 
         return TrainBoardData(
             station_name=payload.get("locationName") or crs,
             station_crs=payload.get("crs") or crs,
             departures=departures,
             messages=self._normalize_messages(payload),
-            fetched_at=time.time(),
+            fetched_at=min(now, generated.timestamp()),
             mode="departures",
+            source='huxley2',
         )
 
     @staticmethod
-    def _huxley2_unavailable(
-            crs: str, reason: str, exc: Exception) -> TrainBoardData:
-        _ = exc
+    def _unavailable(crs: str, reason: str) -> TrainBoardData:
         station = crs or "RAIL"
         return TrainBoardData(
             station_name=station,
@@ -197,16 +293,7 @@ class TrainSource(BaseSource):
             or os.environ.get("PIBOARD_HUXLEY2_BASE_URL", "").strip()
             or HUXLEY2_BASE
         )
-        urls = [primary]
-        urls.extend(HUXLEY2_FALLBACK_BASES)
-        seen = set()
-        normalized = []
-        for url in urls:
-            url = str(url or "").strip().rstrip("/")
-            if url and url not in seen:
-                normalized.append(url)
-                seen.add(url)
-        return normalized
+        return [primary.rstrip('/')]
 
     @staticmethod
     def _huxley2_url(base_url: str, crs: str, dest: str, rows: int = 10) -> str:
@@ -216,30 +303,24 @@ class TrainSource(BaseSource):
         return f"{base_url}/departures/{crs}/{rows}"
 
     @staticmethod
-    def _huxley2_error_reason(requests_module, exc: Exception) -> str:
-        if isinstance(exc, requests_module.HTTPError) and exc.response is not None:
-            return f"HTTP {exc.response.status_code}"
-        if isinstance(exc, requests_module.Timeout):
-            return "TIMEOUT"
-        if isinstance(exc, ValueError):
-            return "BAD DATA"
-        return "NETWORK"
-
-    @staticmethod
-    def _normalize_huxley_service(svc: dict) -> TrainDeparture:
-        destination = "Unknown"
-        destinations = svc.get("destination") or []
-        if destinations:
-            destination = destinations[0].get("locationName") or destination
+    def _normalize_huxley_service(svc: dict, is_bus=False) -> TrainDeparture:
+        destination = svc['destination'][0]['locationName']
+        if not isinstance(destination, str) or not destination or not re.fullmatch(
+                r'(?:[01]\d|2[0-3]):[0-5]\d', svc['std']):
+            raise ValueError('Invalid departure')
+        estimate = (svc.get('etd') or '').strip()
+        platform = (svc.get('platform') or '').strip()
+        is_bus = is_bus or svc.get('serviceType') == 'bus' or platform.upper() == 'BUS'
 
         return TrainDeparture(
             destination=destination,
-            scheduled_dep=svc.get("std") or "",
-            estimated_dep=svc.get("etd") or "",
-            platform=svc.get("platform") or "",
+            scheduled_dep=svc['std'],
+            estimated_dep=estimate,
+            platform='' if is_bus or svc.get('platformIsHidden') else platform,
             operator=svc.get("operator") or "National Rail",
             calling_at=[],
-            is_cancelled=bool(svc.get("isCancelled")),
+            is_cancelled=bool(svc.get('isCancelled')) or estimate.upper() == 'CANCELLED',
+            is_bus=is_bus,
         )
 
     @staticmethod

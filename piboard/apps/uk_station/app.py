@@ -11,12 +11,14 @@ UKStationApp：将现有 layouts/ + providers/ 渲染体系包装为 BaseApp。
 """
 import pygame
 import logging
+import math
 import time
 from typing import Dict, List, Optional
 from apps.base import BaseApp
 from board.presentation import DisplayProvider
 from layouts.base import BaseLayout
 from providers.base import BaseProvider
+from sources.train import MAX_BOARD_AGE
 from config import COLOR_THEMES, COLORS
 
 log = logging.getLogger(__name__)
@@ -67,6 +69,9 @@ class UKStationApp(BaseApp):
             screen.fill((8, 8, 8))
             return
         providers = self._active_providers()
+        # The host clears its dirty bit after drawing. Preserve the pre-draw
+        # state so a publication or expiry during this frame cannot be lost.
+        self._drawn_rail = self._rail_stamp(providers)
         self._current_layout.render(screen, providers)
         self._schedule_next_clock_render(providers)
 
@@ -108,6 +113,8 @@ class UKStationApp(BaseApp):
             return None
 
         providers = self._active_providers()
+        if self._drawn_rail is not None and self._drawn_rail != self._rail_stamp(providers):
+            return now_ms
         next_times = []
         layout = self._current_layout
         controllers = getattr(layout, "_anims", [])
@@ -163,10 +170,21 @@ class UKStationApp(BaseApp):
         self._current_layout = new_layout
         self._current_slots = list(slots)
         self._next_clock_render_ms = None
+        self._drawn_rail = None
         log.info(f"UKStationApp: layout='{layout_id}', slots={slots}")
 
     def _active_providers(self) -> List[DisplayProvider]:
         return getattr(self, "_display", [])
+
+    def _rail_stamp(self, providers):
+        if not any(p.provider_id in ('train', 'mock') for p in providers):
+            return None
+        train = self._providers.get('train')
+        c = getattr(train, '_cached_content', None)
+        now = time.time()
+        return (id(c), getattr(train, 'refresh_failed', False), int(now // 60),
+                bool(c and c.expires_at and now >= c.expires_at),
+                bool(c and c.payload and now >= c.payload.fetched_at + MAX_BOARD_AGE))
 
     def _has_render_clock(self, providers: List[DisplayProvider]) -> bool:
         for provider in providers:
@@ -187,6 +205,15 @@ class UKStationApp(BaseApp):
 
         if now_ms is None:
             now_ms = pygame.time.get_ticks()
-        seconds_to_next_minute = 60.0 - (time.time() % 60.0)
+        now = time.time()
+        seconds_to_next_minute = 60.0 - (now % 60.0)
         delay_ms = max(250, int(seconds_to_next_minute * 1000))
+        # A static layout may otherwise keep a train prediction until the next
+        # wall-clock minute. Wake at both the stale and removal boundaries.
+        if any(p.provider_id in ('train', 'mock') for p in providers):
+            rail = getattr(self._providers.get('train'), '_cached_content', None)
+            if rail and rail.payload and not (rail.demo or rail.source_error):
+                for deadline in (rail.expires_at, rail.payload.fetched_at + MAX_BOARD_AGE):
+                    if deadline and deadline > now:
+                        delay_ms = min(delay_ms, math.ceil((deadline - now) * 1000))
         self._next_clock_render_ms = now_ms + delay_ms

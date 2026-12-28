@@ -4,10 +4,6 @@ set -euo pipefail
 umask 077
 cd "$(dirname "$0")/../.."
 repo=$(pwd -P)
-target="${PIBOARD_PI_HOST:-}"
-if [[ -z "$target" && -f .env.piboard-host ]]; then
-  target=$(<.env.piboard-host)
-fi
 opts=(-o StrictHostKeyChecking=yes -o ConnectTimeout=8 -o ServerAliveInterval=10)
 if [[ -n "${PIBOARD_SSH_IDENTITY:-}" ]]; then
   opts+=(-i "$PIBOARD_SSH_IDENTITY")
@@ -16,13 +12,8 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 mkdir "$tmp/stage"
 export COPYFILE_DISABLE=1
-(
-  cd piboard
-  printf '%s\n' config.py main.py state.py version.py renderer.py > "$tmp/files"
-  find apps bindings board data host layouts providers sources web third_party -type f \
-    \( -name '*.py' -o -name '*.html' -o -name '*.js' -o -name '*.css' -o -name '*.svg' -o -name '*.otf' -o -name LICENSE -o -name NOTICE.md \) | LC_ALL=C sort >> "$tmp/files"
-  tar -cf - -T "$tmp/files" | tar -xf - -C "$tmp/stage"
-)
+python3 "$repo/piboard/deployment/stage-runtime.py" \
+  "$repo" "$repo/piboard" "$tmp/stage" "$tmp/files"
 cd "$tmp/stage"
 test -s board/presentation.py
 test -s web/static/console.css
@@ -40,11 +31,16 @@ if [[ "${1:-}" == --check ]]; then
   echo "本地文件校验通过，未连接设备。"
   exit 0
 fi
-if [[ -z "$target" || "$target" == -* ]]; then
+target="${PIBOARD_PI_HOST:-}"
+if [[ -z "$target" && -f "$repo/.env.piboard-host" ]]; then
+  target=$(<"$repo/.env.piboard-host")
+fi
+if [[ -z "$target" || "$target" == -* || "$target" == *[[:space:]]* ||
+      "$target" == *[!A-Za-z0-9._@:-]* ]]; then
   echo "请设置 PIBOARD_PI_HOST 或在仓库根目录的 .env.piboard-host 中写入 user@host。" >&2
   exit 2
 fi
-echo "连接 $target 并核对服务目录…"
+echo "核对设备服务目录并准备部署…"
 stage=$(ssh "${opts[@]}" "$target" 'set -eu
   root="$HOME/CC-UK-TR/piboard"
   test "$(systemctl show -p WorkingDirectory --value piboard.service)" = "$root"
@@ -64,8 +60,10 @@ cd "$stage"
 test "$(sha256sum BUILD_INFO | cut -d' ' -f1)" = "$3"
 test "$(sha256sum SHA256SUMS | cut -c1-12)" = "$build"
 sha256sum -c SHA256SUMS >/dev/null
-python3 -m compileall -q .
-SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy python3 -c 'import pygame, flask_sock, icalendar, requests, apps.assembly, board.presentation, web.server'
+python=python3
+if [[ -x "$HOME/CC-UK-TR/.venv/bin/python" ]]; then python="$HOME/CC-UK-TR/.venv/bin/python"; fi
+"$python" -m compileall -q .
+SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy "$python" -c 'import pygame, flask_sock, icalendar, requests, apps.assembly, board.presentation, web.server'
 python3 -m json.tool "$root/data/state.json" >/dev/null
 echo "校验完成，原版本将保存在 $backup"
 rollback() {

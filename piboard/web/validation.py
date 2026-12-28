@@ -1,7 +1,10 @@
 """Validate existing write contracts before either transport mutates state."""
 import math
+import re
 
 from apps.catalog import KNOWN_APP_IDS
+
+_CRS_PATTERN = re.compile(r"^[A-Za-z0-9]{3}$")
 
 
 def object_value(value):
@@ -22,6 +25,9 @@ def number(value, field):
 
 def settings(data):
     object_value(data)
+    if data.keys() - {'overview_rail', 'language', 'color_theme', 'animations_enabled',
+                      'orientation', 'brightness'}:
+        raise ValueError('Unknown settings field')
     if "overview_rail" in data and not isinstance(data["overview_rail"], bool):
         raise ValueError("Invalid overview_rail")
     if "language" in data:
@@ -58,6 +64,9 @@ def source_config(data, provider):
         kind = spec.get("type")
         if kind == "string" and not isinstance(value, str):
             raise ValueError(f"Invalid {key}")
+        if getattr(provider, "provider_id", None) == "train" and key in ("station_crs", "destination_crs"):
+            if (key == 'station_crs' or value) and not _CRS_PATTERN.fullmatch(value):
+                raise ValueError(f"Invalid {key}")
         if kind in ("select", "multi_select"):
             options = [v.get("value") if isinstance(v, dict) else v for v in spec["options"]]
         if kind == "select":

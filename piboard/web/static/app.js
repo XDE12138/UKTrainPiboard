@@ -21,7 +21,7 @@ const PAGE_CARDS = [
   { id: 'overview', title: '概览', source: 'mock', preset: 'overview',
     desc: '概览和低功耗轮播共用刷新间隔。' },
   { id: 'train', title: '列车', source: 'train',
-    desc: '输入三位车站代码。可选用 Huxley2 或 TransportAPI，演示车次标为 DEMO。' },
+    desc: '输入三位车站代码，如 BHM。留空目的地可查看所有方向。' },
   { id: 'weather', title: '天气', source: 'weather',
     desc: '默认使用 Open-Meteo，填写 API Key 后使用 OpenWeatherMap。' },
   { id: 'calendar', title: '日程', source: 'calendar',
@@ -32,7 +32,7 @@ const PAGE_CARDS = [
 
 const SOURCE_META = {
   mock:     { title: '总览 / 轮播', desc: '聚合已配置的数据源；演示内容会单独标记。' },
-  train:    { title: '列车数据', desc: '选择演示数据，或连接 Huxley2 / TransportAPI 查看实时车次。' },
+  train:    { title: '列车数据', desc: '英国铁路出发时刻、站台和替代巴士。' },
   weather:  { title: '天气数据', desc: '默认使用 Open-Meteo，OpenWeatherMap 需要 API Key。' },
   calendar: { title: '日程数据', desc: '读取 iCal 日历；未配置时使用演示数据。' },
   custom:   { title: '自定义文本', desc: '完全手动编辑的一页内容。' },
@@ -71,6 +71,7 @@ const OPTION_LABELS = {
   auto: '当前位置',
   manual: '手动城市',
   mock: '演示数据',
+  trainiac: 'Trainiac（仅个人非商业使用）',
   huxley2: 'Huxley2',
   transportapi: 'TransportAPI',
   metric: '摄氏 / 公制',
@@ -172,7 +173,10 @@ async function apiRequest(url, options = {}) {
     catch (_) { data = {message: text}; }
   }
   if (!resp.ok || data.error) {
-    throw new Error(data.error || data.message || `请求失败：${resp.status}`);
+    const error = new Error(data.error || data.message || `请求失败：${resp.status}`);
+    error.status = resp.status;
+    error.data = data;
+    throw error;
   }
   return data;
 }
@@ -516,7 +520,8 @@ function renderPageForm(card, schema, cfg) {
   if (!fields.length) {
     return '<p class="page-desc">这个页面没有可编辑配置。</p>';
   }
-  return fields.map(key => renderField(card.source, key, schema[key], cfg, 'page')).join('');
+  const notice = card.source === 'train' ? trainSourceNotice() : '';
+  return `${notice}${fields.map(key => renderField(card.source, key, schema[key], cfg, 'page')).join('')}`;
 }
 
 function renderSourceList() {
@@ -553,7 +558,12 @@ function renderSourceForm(sid, info) {
   }
   const fields = orderedFields(sid, schema);
   if (!fields.length) return '<p class="page-desc">这个数据源没有可编辑配置。</p>';
-  return fields.map(key => renderField(sid, key, schema[key], cfg, 'source')).join('');
+  const notice = sid === 'train' ? trainSourceNotice() : '';
+  return `${notice}${fields.map(key => renderField(sid, key, schema[key], cfg, 'source')).join('')}`;
+}
+
+function trainSourceNotice() {
+  return '<p class="page-desc">Trainiac 仅限个人非商业使用，无需密钥。服务中断时自动回退到 Huxley2，超过 2 分钟的旧班次会撤下。</p>';
 }
 
 function renderWeatherForm(sid, schema, cfg, scope) {
@@ -649,15 +659,87 @@ function renderSlots() {
   }).join('');
 }
 
+const RAIL_SOURCE_LABELS = {
+  trainiac: 'Trainiac',
+  huxley2: 'Huxley2',
+  mock: '演示数据',
+  transportapi: 'TransportAPI',
+};
+
+const RAIL_ERROR_LABELS = {
+  NETWORK: '网络异常',
+  TIMEOUT: '请求超时',
+  'BAD DATA': '数据异常',
+  BAD_DATA: '数据异常',
+  CONFIG: '配置有误',
+  AUTH: '认证失败',
+  PARSE: '数据解析失败',
+  'RATE LIMIT': '请求过于频繁',
+  EMPTY: '暂无车次',
+  UNKNOWN: '未知错误',
+  ERROR: '服务异常',
+};
+
+function railSourceLabel(source) {
+  return RAIL_SOURCE_LABELS[source] || '';
+}
+
+function railErrorLabel(error) {
+  const code = typeof error === 'string' ? error.trim().toUpperCase() : '';
+  if (!code) return '';
+  if (RAIL_ERROR_LABELS[code]) return RAIL_ERROR_LABELS[code];
+  const http = /^HTTP\s+(\d{3})$/.exec(code);
+  if (http) {
+    const status = http[1];
+    if (status === '429') return '请求过多（HTTP 429）';
+    if (status.startsWith('5')) return `服务暂不可用（HTTP ${status}）`;
+    if (status === '401' || status === '403') return `服务拒绝访问（HTTP ${status}）`;
+    return `服务返回异常（HTTP ${status}）`;
+  }
+  return '服务异常';
+}
+
+function railRetryLabel(seconds) {
+  const value = Number(seconds);
+  if (!Number.isFinite(value) || value <= 0) return '';
+  const sec = Math.max(1, Math.round(value));
+  if (sec >= 60) return `冷却剩余约 ${Math.ceil(sec / 60)} 分钟`;
+  return `冷却剩余约 ${sec} 秒`;
+}
+
+function railHealthDetail(rail, state) {
+  if (!rail || typeof rail !== 'object') return '';
+  const parts = [];
+  const source = railSourceLabel(rail.source);
+  const prefix = state === 'ERROR' || state === 'STALE' ? '上次来源' : '来源';
+  if (source) parts.push(`${prefix} ${source}${rail.fallback ? '（备用）' : ''}`);
+  const error = railErrorLabel(rail.error);
+  const backupError = railErrorLabel(rail.fallback_error);
+  if (error) parts.push(rail.fallback || backupError ? '主源' + error : error);
+  if (backupError) parts.push('备用源' + backupError);
+  const retry = railRetryLabel(rail.retry_after);
+  if (retry) parts.push(retry);
+  return parts.join(' · ');
+}
+
 function renderHealth() {
   const labels = {MOCK:'演示', LIVE:'已更新', ERROR:'更新失败', WAIT:'等待更新', STALE:'已过期'};
   const classes = {LIVE:'status-good', ERROR:'status-bad', WAIT:'status-warn', STALE:'status-warn'};
-  const list = Object.entries(deviceStatus.sources || {}).map(([key, info]) => {
+  const rail = deviceStatus.rail;
+  const railDetail = railHealthDetail(rail, deviceStatus.sources?.train?.state);
+  const entries = Object.entries(deviceStatus.sources || {});
+  const list = entries.map(([key, info]) => {
     const stamp = info.updated ? new Date(info.updated * 1000).toLocaleTimeString('zh-CN',
       {hour:'2-digit', minute:'2-digit', hour12:false}) : '';
     const value = labels[info.state] || '未知';
     const time = stamp ? (info.state === 'LIVE' ? ' ' : ' · 上次成功 ') + stamp : '';
-    return `<span class="${classes[info.state] || ''}">${esc(slotLabel(key))} · ${esc(value + time)}</span>`;
+    let detail = value + time;
+    let klass = classes[info.state] || '';
+    if (key === 'train' && railDetail) {
+      detail += ` · ${railDetail}`;
+      if (rail.fallback && info.state === 'LIVE') klass = 'status-warn';
+    }
+    return `<span class="${klass}">${esc(slotLabel(key) + ' · ' + detail)}</span>`;
   });
   if (deviceStatus.temp_c > 70) list.unshift('<span class="status-warn">设备温度偏高</span>');
   if (deviceStatus.throttled && deviceStatus.throttled !== '0x0') {
@@ -716,7 +798,7 @@ function renderField(sid, key, def, cfg, scope) {
   const keyName = formKey(scope, sid);
   const id = fieldId(scope, sid, key);
   const value = cfg[key] !== undefined ? cfg[key] : (def.default ?? '');
-  const label = fieldLabel(key, def);
+  const label = sid === 'train' && key === 'api_key' ? '密钥（仅 TransportAPI）' : fieldLabel(key, def);
 
   if (def.type === 'rows') {
     return `
@@ -753,7 +835,17 @@ function renderField(sid, key, def, cfg, scope) {
     return `<div class="field"><label for="${id}">${esc(label)}</label>${field}</div>`;
   }
 
-  const type = def.secret ? 'password' : (def.type === 'number' ? 'number' : 'text');
+  if (def.secret) {
+    const saved = sources[sid]?.secret_fields?.[key] === true;
+    return `<div class="field">
+      <label for="${id}">${esc(label)}<span id="${id}_saved" ${saved ? '' : 'hidden'}>（已设置，留空保留）</span></label>
+      <input type="password" id="${id}" data-form-key="${keyName}" autocomplete="new-password" spellcheck="false">
+      <div id="${id}_options" ${saved ? '' : 'hidden'}>
+        <label class="toggle-control"><input type="checkbox" id="${id}_clear" data-clear-for="${id}" data-form-key="${keyName}">
+          保存时清除${esc(label)}</label>
+      </div></div>`;
+  }
+  const type = def.type === 'number' ? 'number' : 'text';
   return `<div class="field"><label for="${id}">${esc(label)}</label><input type="${type}" id="${id}" data-form-key="${keyName}" value="${esc(String(value))}" placeholder="${esc(String(def.default ?? ''))}"></div>`;
 }
 
@@ -805,6 +897,11 @@ function collectSourceConfig(sid, scope) {
     }
     const el = document.getElementById(id);
     if (!el) return;
+    if (def.secret) {
+      if (document.getElementById(`${id}_clear`)?.checked) config[key] = '';
+      else if (el.value.trim()) config[key] = el.value.trim();
+      return;
+    }
     config[key] = def.type === 'number' ? Number(el.value) : el.value;
   });
   return config;
@@ -877,21 +974,51 @@ async function saveSourceFromForm(sid, scope) {
 }
 
 async function saveSource(sid, config, dirtyKey, successText) {
+  let refreshWarning = '';
   try {
-    await apiRequest(`/api/source/${sid}/config?wait=1`, {method: 'POST', body: config});
+    const result = await apiRequest(`/api/source/${sid}/config?wait=1`, {method: 'POST', body: config});
+    if (result?.warning) refreshWarning = result.warning;
+  } catch (err) {
+    if (!err?.data?.saved) throw err;
+    refreshWarning = err.message || '刷新失败，请稍后重试。';
   } finally {
     await loadDeviceStatus();
   }
   sources[sid] = sources[sid] || {};
-  sources[sid].config = {...(sources[sid].config || {}), ...config};
+  const info = sources[sid];
+  info.config = {...(info.config || {})};
+  for (const [key, value] of Object.entries(config)) {
+    if (!info.schema?.[key]?.secret) info.config[key] = value;
+    else (info.secret_fields ??= {})[key] = Boolean(value);
+  }
+  let notice = refreshWarning ? `配置已保存；${refreshWarning}` : successText;
+  let noticeType = refreshWarning ? 'warn' : 'success';
   if (dirtyKey) {
     // A slow refresh can finish after the user has resumed typing.
     const scope = dirtyKey.split(':')[0];
     const current = collectSourceConfig(sid, scope);
-    const unchanged = Object.keys(current).every(key =>
+    const fields = new Set([...Object.keys(current), ...Object.keys(info.secret_fields || {})]);
+    const unchanged = [...fields].every(key =>
       JSON.stringify(current[key]) === JSON.stringify(config[key]));
+    // Erase the submitted credential, not a newer edit made while waiting.
+    for (const [key, saved] of Object.entries(info.secret_fields || {})) {
+      if (!(key in config) || current[key] !== config[key]) continue;
+      const id = fieldId(scope, sid, key);
+      const input = document.getElementById(id);
+      if (!input) continue;
+      input.value = '';
+      input.disabled = false;
+      document.getElementById(`${id}_clear`).checked = false;
+      document.getElementById(`${id}_saved`).hidden = !saved;
+      document.getElementById(`${id}_options`).hidden = !saved;
+    }
     if (unchanged) dirtyForms.delete(dirtyKey);
-    else if (successText) successText = '已保存上一版，后续修改尚未保存。';
+    else {
+      notice = refreshWarning
+        ? '已保存上一版，但刷新失败；后续修改尚未保存。'
+        : '已保存上一版，后续修改尚未保存。';
+      noticeType = refreshWarning ? 'warn' : 'success';
+    }
   }
   // The same source is editable from several views. Sync only clean peers.
   if (dirtyKey !== formKey('source', sid)) renderSourceList();
@@ -901,7 +1028,7 @@ async function saveSource(sid, config, dirtyKey, successText) {
   renderStatus();
   updatePageSelection();
   updateDrafts();
-  if (successText) showNotif(successText, 'success');
+  if (notice) showNotif(notice, noticeType);
 }
 
 async function refreshSource(sid) {
@@ -1129,6 +1256,8 @@ function maybeSwitchWeatherToManual(target) {
 
 document.addEventListener('change', evt => {
   markDirtyFromElement(evt.target);
+  const clearFor = evt.target.dataset.clearFor;
+  if (clearFor) document.getElementById(clearFor).disabled = evt.target.checked;
   const swatch = evt.target.closest('.color-field')?.querySelector('.color-sample');
   if (swatch) swatch.style.background = colorSample(evt.target.value);
   if (['overview_rail', 'language', 'color_theme', 'animations_enabled', 'orientation'].includes(evt.target.id)) {
@@ -1143,7 +1272,7 @@ document.addEventListener('change', evt => {
 
 function orderedFields(sid, schema) {
   const preferred = {
-    train: ['station_crs', 'destination_crs', 'data_source', 'huxley2_base', 'api_key'],
+    train: ['station_crs', 'destination_crs', 'data_source', 'huxley2_base_url', 'api_key'],
     custom: ['title', 'title_color', 'subtitle', 'rows', 'header_left', 'header_right',
              'status_text', 'status_color', 'footer', 'ticker'],
     calendar: ['ical_url', 'lookahead_days'],

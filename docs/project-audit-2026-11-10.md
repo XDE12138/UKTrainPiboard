@@ -6,7 +6,7 @@
 
 检查了项目结构、应用装配、状态及迁移、后台调度、Source/Binding/Provider、布局与动画、字体和板面绘制、网页前后端、部署入口、预览/截图工具、现有测试和说明资料。图片、字体文件及历史验收记录作为资产保留，不据其年龄判定为冗余。
 
-本次进行本地离线测试及本机 HTTP/WebSocket 实连验证；没有连接树莓派、修改其运行配置或重新核验外部数据服务。既有未跟踪文件 `handover_summary.md` 未改动。不保证穷尽所有运行环境及输入组合。
+本次进行本地离线测试及本机 HTTP/WebSocket 实连验证；没有连接树莓派、修改其运行配置或重新核验外部数据服务。不保证穷尽所有运行环境及输入组合。
 
 ## 已修复
 
@@ -72,14 +72,12 @@
 - `piboard/renderer.py`：明确 deprecated，主入口已由 ScreenHost 替代；保留理由写的是“回归对照”。可移入历史目录或在确认不再需要后删除。
 - `providers/train.py`、`weather.py`、`calendar_provider.py`：不能整批删除。bridge 仍复用它们的 schema；Train 的 TransportAPI 和 Weather 的 OWM 仍委托旧实现。应先拆出 schema/仍在用的路径，再删除真正无调用的旧代码。
 - `review_artifacts/`、根目录部署截图、两种 bundled 字体：可能是验收/风格对照资产，没有按文件年龄或相似文件名自动删除。
-- `handover_summary.md`：是本轮开始前已有的未跟踪文件，描述旧 Chromium kiosk 且含设备信息，与当前 KMSDRM 主线不符。保留原文件；若打算提交，先确认用途并脱敏。
 - 若清理注释，`sources/base.py`、`bindings/base.py`、`host/registry.py` 尚有早期 Task 脚手架说明；历史审计报告中的旧结论应视为历史记录，不能直接当现状待办。
 
 ### 8. 控制台访问边界
 
 - 位置：`config.py::WEB_HOST` 与 `web/server.py` 状态/配置接口。
-- 当前监听所有网卡，没有登录；状态和来源接口返回配置，包括密钥或日历订阅地址。
-- 待决定：是否继续只用于受信任局域网，还是需要登录及配置脱敏。没有替用户新增认证门槛或修改监听地址。
+- 审计时控制台会返回已保存的密钥和日历订阅地址。后续 `main` 已移除这些值，仍监听所有网卡且没有登录，仅限可信局域网。
 
 ## 验证
 

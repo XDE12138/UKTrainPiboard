@@ -14,6 +14,8 @@ from board.dot_font import FontSize, measure_text, render_text, normalize_text, 
 from board.animations import TickerAnimation, PageFlipAnimation, ContentTransitionAnimation
 from config import COLORS
 from visual_review import specimens
+from host.host import ScreenHost
+from state import app_state
 
 
 class VisualRegressionTests(unittest.TestCase):
@@ -26,6 +28,20 @@ class VisualRegressionTests(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         pygame.quit()
+
+    def test_panel_bottom_inset_before_rotation(self):
+        apps = {app_state.get_current_app(): object()}
+        for value, height in [('0', 1024), ('24', 1000), ('32', 992), ('-1', 1024), ('bad', 1024), ('1024', 1024)]:
+            with self.subTest(value=value), patch.dict(os.environ, {'PIBOARD_BOTTOM_INSET': value}):
+                screen = pygame.Surface((1024, 600))
+                host = ScreenHost(screen, None, apps, (600, 1024), 270)
+                self.assertEqual(host._content_target.get_size(), (600, height))
+                host._content_target.fill((255, 255, 255))
+                host._present()
+                self.assertEqual(screen.get_at((1023, 0))[:3], (255, 255, 255))
+                self.assertEqual(screen.get_at((1024 - height, 599))[:3], (255, 255, 255))
+                if height < 1024:
+                    self.assertEqual(screen.get_at((1023 - height, 599))[:3], (0, 0, 0))
 
     def test_title_and_header_stay_inside_their_regions(self):
         renderer = BoardRenderer(COLORS)

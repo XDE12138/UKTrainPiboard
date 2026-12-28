@@ -64,13 +64,4 @@ node tests/hybrid_console.cjs
 bash piboard/deployment/deploy-hybrid.command --check
 ```
 
-## 本地恢复
-
-改版前后两份快照位于本机仓库的 `.visual-review/impeccable-20261216/`，不随 Git 分发。包含改版前已有的未提交源码，排除忽略项、私有运行配置和 Git 历史。恢复时先校验，再解压到独立目录，按需对照 `changes.txt` 取回旧文件。
-
-```sh
-cd .visual-review/impeccable-20261216
-shasum -a 256 -c SHA256SUMS
-mkdir -p restored
-tar -xzf before.tar.gz -C restored
-```
+历史版本请从 [GitHub Releases](https://github.com/XDE12138/UKTrainPiboard/releases) 取得，在独立目录中使用示例数据对照。

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Added Trainiac departures with Huxley2 fallback, bounded stale data, bus labels and per-source diagnostics. Added an optional display bottom inset.
+- Made API keys and calendar URLs write-only in the console, restricted browser origins and reduced diagnostic output. The console still requires a trusted LAN.
+- Restricted deployment to an explicit runtime manifest and removed obsolete working notes and diagnostic captures from the current tree.
+- Raised the Flask, Requests and urllib3 dependency floors. New Pi installs use a virtual environment; syncing code does not upgrade existing device packages.
+
 - Both Pi deployment scripts now read the root `VERSION`, record the current Git commit and distinguish local changes from clean, tagged builds. The upgrade script checks the full marker against the running API.
 - The [runtime packager](piboard/deployment/package-runtime.py) builds zipped applications from tagged Git objects with a matching version file and SHA-256 checksums.
 
@@ -28,7 +33,7 @@
 
 - Local and Pi: compile checks, 41 unittest cases and 10 release/visual smoke checks pass. Local console browser checks pass at five desktop/mobile widths.
 - Pi: existing service active/enabled on SDL kmsdrm; five-page API switching keeps the render process alive; private configuration restores exactly. HTTP remains responsive alongside WebSocket connections.
-- Pi: saved-location Open-Meteo fetch and the existing private iCal subscription fetch pass (0 calendar events in the checked window). Train upstream failure is handled visibly as WAIT, not verified live departures.
+- Pi: Open-Meteo and iCal fetches pass. Train upstream failure is handled visibly as WAIT, not verified live departures.
 - Deployed source files are checksum-verified against the clean commit. Final tag/commit/marker evidence is attached to the GitHub Release; public PNGs are safe offscreen Pi renders, not physical panel photos.
 
 ### Documentation

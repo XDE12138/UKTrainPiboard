@@ -11,6 +11,13 @@ else
   exit 2
 fi
 
+case "${PI_HOST}" in
+  ''|-*|*[!A-Za-z0-9._@:-]*)
+    echo "Invalid PI_HOST." >&2
+    exit 2
+    ;;
+esac
+
 LOCAL_ROOT="${PIBOARD_LOCAL_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 REPO_ROOT="$(cd "${LOCAL_ROOT}/.." && pwd)"
 if [[ "${PI_HOST}" != *@* && -z "${PIBOARD_REMOTE_ROOT:-}" ]]; then
@@ -22,48 +29,91 @@ fi
 REMOTE_USER="${PI_HOST%@*}"
 REMOTE_ROOT="${PIBOARD_REMOTE_ROOT:-/home/${REMOTE_USER}/CC-UK-TR/piboard}"
 SERVICE_NAME="${PIBOARD_SERVICE_NAME:-piboard.service}"
-BUILD_INFO_TMP="$(mktemp)"
-SERVICE_TMP=""
-cleanup() {
-  rm -f "${BUILD_INFO_TMP}"
-  if [[ -n "${SERVICE_TMP}" ]]; then
-    rm -f "${SERVICE_TMP}"
-  fi
-}
-trap cleanup EXIT
-bash "$LOCAL_ROOT/deployment/build-info.sh" "$REPO_ROOT" sync-to-pi.sh > "$BUILD_INFO_TMP"
 
-echo "Preparing ${REMOTE_ROOT} and stopping any existing ${SERVICE_NAME}"
-ssh "${PI_HOST}" "set -eu
+case "${REMOTE_USER}" in
+  ''|*[!A-Za-z0-9._-]*)
+    echo "Invalid remote user." >&2
+    exit 2
+    ;;
+esac
+while [[ "${REMOTE_ROOT}" != "/" && "${REMOTE_ROOT}" == */ ]]; do
+  REMOTE_ROOT="${REMOTE_ROOT%/}"
+done
+case "${REMOTE_ROOT}" in
+  /)
+    echo "Invalid remote root." >&2
+    exit 2
+    ;;
+  /*) ;;
+  *)
+    echo "Remote root must be an absolute path." >&2
+    exit 2
+    ;;
+esac
+case "${REMOTE_ROOT}" in
+  *[!A-Za-z0-9._/-]*|*/../*|*/..|*/./*|*/.)
+    echo "Invalid remote root." >&2
+    exit 2
+    ;;
+esac
+case "${SERVICE_NAME}" in
+  ''|-*|*[!A-Za-z0-9_.@-]*)
+    echo "Invalid service name." >&2
+    exit 2
+    ;;
+esac
+
+SSH_OPTS=(-o StrictHostKeyChecking=yes -o ConnectTimeout=8 -o ServerAliveInterval=10)
+if [[ -n "${PIBOARD_SSH_IDENTITY:-}" ]]; then
+  SSH_OPTS+=(-i "${PIBOARD_SSH_IDENTITY}")
+fi
+RSYNC_RSH="ssh"
+for option in "${SSH_OPTS[@]}"; do
+  RSYNC_RSH="${RSYNC_RSH} $(printf '%q' "${option}")"
+done
+
+WORK_TMP="$(mktemp -d)"
+STAGE_DIR="${WORK_TMP}/stage"
+BUILD_INFO_TMP="${WORK_TMP}/BUILD_INFO"
+SERVICE_TMP="${WORK_TMP}/piboard.service"
+FILES_TMP="${WORK_TMP}/files"
+cleanup() {
+  rm -rf "${WORK_TMP}"
+}
+trap cleanup EXIT HUP INT TERM
+
+mkdir -p "${STAGE_DIR}"
+python3 "${LOCAL_ROOT}/deployment/stage-runtime.py" \
+  "${REPO_ROOT}" "${LOCAL_ROOT}" "${STAGE_DIR}" "${FILES_TMP}"
+
+test -s "${STAGE_DIR}/main.py"
+bash "${LOCAL_ROOT}/deployment/build-info.sh" "${REPO_ROOT}" sync-to-pi.sh > "${BUILD_INFO_TMP}"
+
+echo "Preparing remote runtime directory and stopping any existing ${SERVICE_NAME}"
+ssh "${SSH_OPTS[@]}" "${PI_HOST}" "set -eu
   mkdir -p '${REMOTE_ROOT}'
   load_state=\$(systemctl show --property=LoadState --value '${SERVICE_NAME}')
   if [ \"\$load_state\" != not-found ]; then
     sudo systemctl stop '${SERVICE_NAME}'
   fi"
 
-echo "Syncing ${LOCAL_ROOT} to ${PI_HOST}:${REMOTE_ROOT}"
-rsync -az \
-  --exclude '__pycache__' \
-  --exclude '.DS_Store' \
-  --exclude 'review_artifacts' \
-  --exclude 'BUILD_INFO' \
-  --exclude 'data/state.json' \
-  --exclude 'data/*.tmp' \
-  --exclude '*.pyc' \
-  "${LOCAL_ROOT}/" \
+echo "Syncing reviewed runtime files"
+rsync -az -e "${RSYNC_RSH}" \
+  "${STAGE_DIR}/" \
   "${PI_HOST}:${REMOTE_ROOT}/"
 
-rsync -az "${BUILD_INFO_TMP}" "${PI_HOST}:${REMOTE_ROOT}/BUILD_INFO"
+rsync -az -e "${RSYNC_RSH}" "${BUILD_INFO_TMP}" "${PI_HOST}:${REMOTE_ROOT}/BUILD_INFO"
 
 echo "Validating synced files"
-ssh "${PI_HOST}" "\
-  PYTHONPYCACHEPREFIX=/tmp/piboard-pycache python3 -m compileall -q '${REMOTE_ROOT}' && \
-  if [ -f '${REMOTE_ROOT}/data/state.json' ]; then \
-    python3 -m json.tool '${REMOTE_ROOT}/data/state.json' >/dev/null; \
+ssh "${SSH_OPTS[@]}" "${PI_HOST}" "set -eu
+  cache_dir=\$(mktemp -d \"\${TMPDIR:-/tmp}/piboard-pycache.XXXXXXXX\")
+  trap 'rm -rf \"\$cache_dir\"' EXIT HUP INT TERM
+  PYTHONPYCACHEPREFIX=\"\$cache_dir\" python3 -m compileall -q '${REMOTE_ROOT}'
+  if [ -f '${REMOTE_ROOT}/data/state.json' ]; then
+    python3 -m json.tool '${REMOTE_ROOT}/data/state.json' >/dev/null
   fi"
 
 SERVICE_TEMPLATE="${LOCAL_ROOT}/deployment/piboard-kmsdrm.service"
-SERVICE_TMP="$(mktemp)"
 sed \
   -e "s|^User=.*|User=${REMOTE_USER}|" \
   -e "s|^WorkingDirectory=.*|WorkingDirectory=${REMOTE_ROOT}|" \
@@ -71,18 +121,21 @@ sed \
   "${SERVICE_TEMPLATE}" > "${SERVICE_TMP}"
 
 echo "Installing service file and starting ${SERVICE_NAME}"
-rsync -az "${SERVICE_TMP}" "${PI_HOST}:/tmp/piboard.service"
-ssh "${PI_HOST}" "\
-  sudo cp /tmp/piboard.service /etc/systemd/system/'${SERVICE_NAME}' && \
-  rm -f /tmp/piboard.service && \
-  sudo systemctl daemon-reload && \
-  sudo systemctl start '${SERVICE_NAME}' && \
-  systemctl status '${SERVICE_NAME}' --no-pager"
+ssh "${SSH_OPTS[@]}" "${PI_HOST}" "set -eu
+  umask 077
+  service_tmp=\$(mktemp \"\${TMPDIR:-/tmp}/piboard.service.XXXXXXXX\")
+  trap 'rm -f \"\$service_tmp\"' EXIT HUP INT TERM
+  cat > \"\$service_tmp\"
+  sudo install -m 0644 \"\$service_tmp\" '/etc/systemd/system/${SERVICE_NAME}'
+  sudo systemctl daemon-reload
+  sudo systemctl start '${SERVICE_NAME}'
+  systemctl is-active --quiet '${SERVICE_NAME}'" < "${SERVICE_TMP}"
 
 echo "Waiting for local PiBoard API"
 for attempt in {1..20}; do
-  if ssh "${PI_HOST}" "curl -fsS http://127.0.0.1:8080/api/device-status" 2>/dev/null; then
-    echo
+  if ssh "${SSH_OPTS[@]}" "${PI_HOST}" \
+    "curl -fsS -o /dev/null http://127.0.0.1:8080/api/device-status" 2>/dev/null; then
+    echo "PiBoard API is ready."
     exit 0
   fi
   sleep 1

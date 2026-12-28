@@ -110,6 +110,26 @@ class WriteValidationTests(unittest.TestCase):
         self.assertIn("error", response.get_json())
         self.assertEqual(self.state.get_all(), before)
 
+    def test_browser_origin_and_cache_policy(self):
+        before = self.state.get_all()
+        headers = {'Origin': 'https://other.example.invalid'}
+        self.assertEqual(self.client.post('/api/device-settings', json={'brightness': .5},
+                                          headers=headers).status_code, 403)
+        self.assertEqual(self.client.get('/ws', headers=headers).status_code, 403)
+        self.assertEqual(self.state.get_all(), before)
+        self.assertEqual(self.client.post('/api/device-settings', json={'brightness': .5},
+                                          headers={'Origin': 'http://localhost'}).status_code, 200)
+        self.assertIn('no-store', self.client.get('/api/state').headers['Cache-Control'])
+
+    def test_unknown_settings_cannot_be_persisted(self):
+        self.assert_rejected('/api/app/uk_station/settings', {'api_key': 'not-a-setting'})
+
+    def test_credential_save_is_not_retried_after_refresh_failure(self):
+        self.fetcher.force_refresh.return_value.result.return_value = False
+        response = self.client.post('/api/source/calendar/config?wait=1', json={'ical_url': ''})
+        self.assertEqual(response.status_code, 502)
+        self.assertTrue(response.get_json()['saved'])
+
     def test_ws_error_keeps_connection_usable(self):
         handlers = {}
         def route(sock, path):

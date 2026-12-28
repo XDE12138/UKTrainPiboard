@@ -72,6 +72,7 @@ class StateRecoveryTests(unittest.TestCase):
             try:
                 os.chdir(directory)
                 self.state.save('state.json')
+                self.assertEqual(Path('state.json').stat().st_mode & 0o777, 0o600)
                 self.assertEqual(json.loads(Path('state.json').read_text())['schema_version'], 1)
             finally:
                 os.chdir(old)
