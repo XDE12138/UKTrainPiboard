@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Removed device identifiers from repository history. Public tags now reference rewritten commits. Old build IDs in historical records and runtime ZIPs identify the original builds, not current Git references. The published runtime ZIPs and checksums are unchanged.
+
 - Added Trainiac departures with Huxley2 fallback, bounded stale data, bus labels and per-source diagnostics. Added an optional display bottom inset.
 - Made API keys and calendar URLs write-only in the console, restricted browser origins and reduced diagnostic output. The console still requires a trusted LAN.
 - Restricted deployment to an explicit runtime manifest and removed obsolete working notes and diagnostic captures from the current tree.
@@ -34,7 +36,7 @@
 - Local and Pi: compile checks, 41 unittest cases and 10 release/visual smoke checks pass. Local console browser checks pass at five desktop/mobile widths.
 - Pi: existing service active/enabled on SDL kmsdrm; five-page API switching keeps the render process alive; private configuration restores exactly. HTTP remains responsive alongside WebSocket connections.
 - Pi: Open-Meteo and iCal fetches pass. Train upstream failure is handled visibly as WAIT, not verified live departures.
-- Deployed source files are checksum-verified against the clean commit. Final tag/commit/marker evidence is attached to the GitHub Release; public PNGs are safe offscreen Pi renders, not physical panel photos.
+- Deployed source files were checksum-verified against the original release. The GitHub Release retains a summary; public PNGs are safe offscreen Pi renders, not physical panel photos.
 
 ### Documentation
 

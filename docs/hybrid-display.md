@@ -25,7 +25,7 @@
 
 如需在电脑上单独运行历史版本，请从 [GitHub Releases](https://github.com/XDE12138/UKTrainPiboard/releases) 下载对应的 `-runtime.zip` 和 `.sha256`，并解压到新目录。运行包从标签读取程序文件，随附依赖清单、字体和许可、示例配置、使用说明及对应版本号。保留原设备上的私有配置。GitHub 自动生成的 ZIP 和 tar.gz 源码包在根目录提供与标签一致的 `VERSION`。
 
-从含完整标签的仓库复现运行包可用以下命令。输出默认位于 `.visual-review/releases/`。
+从含完整标签的仓库重建运行包可用以下命令。输出默认位于 `.visual-review/releases/`。历史清理没有改动标签中的运行程序，但包内说明会写入新的提交编号。重建 ZIP 的散列与原件不同，发行页的 `.sha256` 只用于校验同页下载的原件。
 
 ```sh
 python3 piboard/deployment/package-runtime.py v0.1.3

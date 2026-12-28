@@ -107,7 +107,7 @@ Environment=SDL_AUDIODRIVER=dummy
 ### 验收记录
 
 - [v0.1.4 控制台和点阵屏](docs/impeccable-review.md) · [v0.1.3 中英融合与状态规则](docs/hybrid-display.md) · [更新日志](CHANGELOG.md)
-- **`v0.1.2` 正式版验收：[docs/v0.1.2.md](docs/v0.1.2.md)**。GitHub Release 附最终版本/commit 的脱敏设备验收 JSON。
+- **`v0.1.2` 正式版验收：[docs/v0.1.2.md](docs/v0.1.2.md)**。Release 附历史验收摘要。清理历史后，标签对应的提交编号已变化，原发行程序未变。旧克隆请先另存本地修改，再重新克隆，勿合并旧历史或推送旧标签。
 - `v0.1.2-rc.1` 整理及待验收项：[docs/v0.1.2-rc.1.md](docs/v0.1.2-rc.1.md)
 - 点阵字体前后对比：[字体审查记录](docs/font-review-2026-11-11.md)；下载仓库后可直接打开 [交互对比页](piboard/review_artifacts/font-review-2026-11-11/index.html)。GitHub 文件页本身不执行该 HTML。
 - [视觉与交互审查](docs/visual-review-2026-11-11.md) / [运行审计与遗留问题](docs/project-audit-2026-11-10.md)
@@ -213,7 +213,7 @@ Environment=SDL_AUDIODRIVER=dummy
 ### Acceptance And Review Records
 
 - [v0.1.4 console and display review](docs/impeccable-review.md) · [v0.1.3 hybrid display](docs/hybrid-display.md) · [Changelog](CHANGELOG.md)
-- **[v0.1.2 release acceptance](docs/v0.1.2.md)**. The GitHub Release includes redacted device acceptance JSON for the final version/commit.
+- **[v0.1.2 release acceptance](docs/v0.1.2.md)**. The Release includes a historical acceptance summary. History cleanup changed commit IDs, not released runtime code. Save local changes separately and clone afresh; do not merge old history or push old tags.
 - [v0.1.2-rc.1 candidate and pending checks](docs/v0.1.2-rc.1.md)
 - [Font review and before/after evidence](docs/font-review-2026-11-11.md). After downloading the repository, open the [interactive comparison](piboard/review_artifacts/font-review-2026-11-11/index.html) locally; GitHub's file viewer does not execute the HTML.
 - [Visual and interaction review](docs/visual-review-2026-11-11.md) / [Runtime audit and known gaps](docs/project-audit-2026-11-10.md)
